@@ -1,0 +1,23 @@
+# Dependencies & Build
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Environment Variables (Rahasia API Key)
+.env
+.env.*
+!.env.example
+
+# AI Mentor & Local Blueprints (Jangan upload ke GitHub publik)
+SKILLS/
+.agents/
+.claude/
+.cursor/
+skills-lock.json
+
+# Logs & Editor
+npm-debug.log*
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
