@@ -1,13 +1,189 @@
 @import "tailwindcss";
 @import "@heroui/styles";
 
+/* ==========================================================================
+   FinTrack Design System — Option 1
+   (Floating Top Pill Dock + Signature Navy Vault + Unified Hairline Ledger)
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* HeroUI v3 Theme Overrides — Light Mode */
+  --background: #F8FAFC;
+  --foreground: #0F172A;
+
+  --surface: #FFFFFF;
+  --surface-foreground: #0F172A;
+  --surface-secondary: #F1F5F9;
+  --surface-secondary-foreground: #0F172A;
+
+  --overlay: #FFFFFF;
+  --overlay-foreground: #0F172A;
+
+  --muted: #64748B;
+  --default: #F1F5F9;
+  --default-foreground: #0F172A;
+
+  --border: #E2E8F0;
+  --separator: #E2E8F0;
+
+  --field-background: #FFFFFF;
+  --field-foreground: #0F172A;
+  --field-border: #E2E8F0;
+  --field-border-width: 1px;
+
+  --accent: #2563EB;
+  --accent-foreground: #FFFFFF;
+  --success: #16A36A;
+  --success-foreground: #FFFFFF;
+  --warning: #F59E0B;
+  --warning-foreground: #0F172A;
+  --danger: #DC5252;
+  --danger-foreground: #FFFFFF;
+  --focus: #2563EB;
+
+  /* FinTrack Semantic Tokens — Light Mode */
+  --ft-navy: #142B4A;
+  --ft-navy-elevated: #1E3A5F;
+  --ft-brand: #2563EB;
+
+  --ft-income: #16A36A;
+  --ft-income-soft: #ECFDF5;
+  --ft-income-soft-text: #15803D;
+
+  --ft-expense: #DC5252;
+  --ft-expense-soft: #FEF2F2;
+  --ft-expense-soft-text: #B91C1C;
+
+  --ft-warning: #F59E0B;
+  --ft-warning-soft: #FFFBEB;
+  --ft-warning-soft-text: #B45309;
+
+  --ft-info-soft: #EFF6FF;
+  --ft-info-soft-text: #1D4ED8;
+
+  --ft-dock-bg: rgba(255, 255, 255, 0.90);
+  --ft-dock-shadow: 0 8px 28px -12px rgba(20, 43, 74, 0.14), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.dark,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* HeroUI v3 Theme Overrides — Dark Mode */
+  --background: #0B1220;
+  --foreground: #F8FAFC;
+
+  --surface: #111C2E;
+  --surface-foreground: #F8FAFC;
+  --surface-secondary: #1A2940;
+  --surface-secondary-foreground: #F8FAFC;
+
+  --overlay: #111C2E;
+  --overlay-foreground: #F8FAFC;
+
+  --muted: #94A3B8;
+  --default: #1A2940;
+  --default-foreground: #F8FAFC;
+
+  --border: #29364A;
+  --separator: #29364A;
+
+  --field-background: #111C2E;
+  --field-foreground: #F8FAFC;
+  --field-border: #29364A;
+  --field-border-width: 1px;
+
+  --accent: #2563EB;
+  --accent-foreground: #FFFFFF;
+  --success: #16A36A;
+  --success-foreground: #FFFFFF;
+  --warning: #F59E0B;
+  --warning-foreground: #0B1220;
+  --danger: #DC5252;
+  --danger-foreground: #FFFFFF;
+  --focus: #3B82F6;
+
+  /* FinTrack Semantic Tokens — Dark Mode */
+  --ft-navy: #142B4A;
+  --ft-navy-elevated: #1D3B64;
+  --ft-brand: #2563EB;
+
+  --ft-income: #16A36A;
+  --ft-income-soft: rgba(22, 163, 106, 0.16);
+  --ft-income-soft-text: #4ADE80;
+
+  --ft-expense: #DC5252;
+  --ft-expense-soft: rgba(220, 82, 82, 0.16);
+  --ft-expense-soft-text: #FCA5A5;
+
+  --ft-warning: #F59E0B;
+  --ft-warning-soft: rgba(245, 158, 11, 0.16);
+  --ft-warning-soft-text: #FCD34D;
+
+  --ft-info-soft: rgba(37, 99, 235, 0.18);
+  --ft-info-soft-text: #93C5FD;
+
+  --ft-dock-bg: rgba(17, 28, 46, 0.88);
+  --ft-dock-shadow: 0 10px 30px -12px rgba(2, 6, 23, 0.55), 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+@theme inline {
+  --color-navy: var(--ft-navy);
+  --color-navy-elevated: var(--ft-navy-elevated);
+  --color-brand: var(--ft-brand);
+
+  --color-income: var(--ft-income);
+  --color-income-soft: var(--ft-income-soft);
+  --color-income-soft-text: var(--ft-income-soft-text);
+
+  --color-expense: var(--ft-expense);
+  --color-expense-soft: var(--ft-expense-soft);
+  --color-expense-soft-text: var(--ft-expense-soft-text);
+
+  --color-warning-soft: var(--ft-warning-soft);
+  --color-warning-soft-text: var(--ft-warning-soft-text);
+
+  --color-info-soft: var(--ft-info-soft);
+  --color-info-soft-text: var(--ft-info-soft-text);
+}
+
 @layer base {
   body {
     font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    background-color: var(--background);
+    color: var(--foreground);
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum" 1;
+  }
+}
+
+@layer components {
+  /* Option 1: Floating Top Pill Dock */
+  .ft-dock {
+    background: var(--ft-dock-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    box-shadow: var(--ft-dock-shadow);
+  }
+
+  /* Option 1: Signature Navy Vault Hero Band */
+  .ft-navy-vault {
+    background: radial-gradient(circle at top right, rgba(37, 99, 235, 0.28), transparent 55%),
+      var(--ft-navy);
+    color: #FFFFFF;
+  }
+
+  /* Option 1: Unified Hairline Ledger Sheet */
+  .ft-ledger-sheet {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 1rem;
   }
 }
