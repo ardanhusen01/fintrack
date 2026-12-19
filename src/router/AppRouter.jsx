@@ -5,6 +5,10 @@ import { GuestRoute, OnboardingGuard, ProtectedRoute } from '../components/guard
 import BrandLogo from '../components/ui/BrandLogo';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import ForgotPasswordPage from '../pages/auth/ForgotPasswordPage';
+import LoginPage from '../pages/auth/LoginPage';
+import RegisterPage from '../pages/auth/RegisterPage';
+import ResetPasswordPage from '../pages/auth/ResetPasswordPage';
 
 const QUICK_LINKS = [
   { to: '/login', label: 'Masuk' },
@@ -86,49 +90,13 @@ export default function AppRouter() {
       <Routes>
         {/* Area Tamu (hanya untuk user yang belum login) */}
         <Route element={<GuestRoute />}>
-          <Route
-            path="/login"
-            element={
-              <RoutePlaceholder
-                area="Akun · Tamu"
-                title="Masuk — FinTrack"
-                description="Halaman masuk akun untuk mulai mengelola keuangan pribadi Anda."
-              />
-            }
-          />
-          <Route
-            path="/register"
-            element={
-              <RoutePlaceholder
-                area="Akun · Tamu"
-                title="Daftar Akun — FinTrack"
-                description="Halaman pendaftaran akun baru dengan pengecekan ketersediaan nama pengguna secara langsung."
-              />
-            }
-          />
-          <Route
-            path="/forgot-password"
-            element={
-              <RoutePlaceholder
-                area="Akun · Tamu"
-                title="Lupa Kata Sandi — FinTrack"
-                description="Halaman permintaan tautan pengaturan ulang kata sandi ke alamat email terdaftar."
-              />
-            }
-          />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         </Route>
 
-        {/* Rute Pemulihan Password (dibuka dari tautan email Supabase) */}
-        <Route
-          path="/reset-password"
-          element={
-            <RoutePlaceholder
-              area="Akun · Pemulihan"
-              title="Atur Ulang Kata Sandi — FinTrack"
-              description="Halaman pembuatan kata sandi baru setelah membuka tautan pemulihan dari email."
-            />
-          }
-        />
+        {/* Rute Pemulihan Kata Sandi (dibuka dari tautan email Supabase) */}
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
 
         {/* Area Terproteksi (wajib login) */}
         <Route element={<ProtectedRoute />}>
