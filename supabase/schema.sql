@@ -396,6 +396,31 @@ to authenticated
 using ((select auth.uid()) = user_id);
 
 -- ============================================================================
+-- 3.1 TABLE PRIVILEGES (GRANT / REVOKE)
+-- ============================================================================
+
+revoke all on all tables in schema public from anon;
+revoke truncate on all tables in schema public from authenticated;
+
+grant select, insert, update, delete on table
+  public.profiles,
+  public.categories,
+  public.pockets,
+  public.allocations,
+  public.financial_notes,
+  public.financial_note_items,
+  public.goals
+to authenticated;
+
+grant select on table
+  public.transactions,
+  public.transaction_allocation_splits,
+  public.goal_contributions
+to authenticated;
+
+grant all on all tables in schema public to service_role;
+
+-- ============================================================================
 -- 4. STORAGE BUCKET & POLICIES (AVATARS)
 -- ============================================================================
 

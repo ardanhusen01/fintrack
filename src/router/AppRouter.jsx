@@ -9,6 +9,8 @@ import ForgotPasswordPage from '../pages/auth/ForgotPasswordPage';
 import LoginPage from '../pages/auth/LoginPage';
 import RegisterPage from '../pages/auth/RegisterPage';
 import ResetPasswordPage from '../pages/auth/ResetPasswordPage';
+import InitialAllocationPage from '../pages/onboarding/InitialAllocationPage';
+import InitialPocketPage from '../pages/onboarding/InitialPocketPage';
 
 const QUICK_LINKS = [
   { to: '/login', label: 'Masuk' },
@@ -101,26 +103,8 @@ export default function AppRouter() {
         {/* Area Terproteksi (wajib login) */}
         <Route element={<ProtectedRoute />}>
           {/* Pengaturan Awal 2 Langkah */}
-          <Route
-            path="/onboarding/pocket"
-            element={
-              <RoutePlaceholder
-                area="Pengaturan Awal · Langkah 1"
-                title="Buat Kantong Pertama"
-                description="Langkah awal membuat kantong utama sebelum masuk ke Beranda."
-              />
-            }
-          />
-          <Route
-            path="/onboarding/allocation/:pocketId"
-            element={
-              <RoutePlaceholder
-                area="Pengaturan Awal · Langkah 2"
-                title="Bagi Alokasi Awal"
-                description="Langkah membagi saldo kantong pertama ke beberapa pos alokasi hingga sisa Rp 0."
-              />
-            }
-          />
+          <Route path="/onboarding/pocket" element={<InitialPocketPage />} />
+          <Route path="/onboarding/allocation/:pocketId" element={<InitialAllocationPage />} />
 
           {/* Area Aplikasi Utama (wajib sudah punya minimal 1 Kantong aktif) */}
           <Route element={<OnboardingGuard />}>

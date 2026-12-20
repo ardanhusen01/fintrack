@@ -48,6 +48,7 @@ export function AuthProvider({ children }) {
   const [authInitialized, setAuthInitialized] = useState(false);
   const [profile, setProfile] = useState(null);
   const [hasPocket, setHasPocket] = useState(false);
+  const [loadedUserId, setLoadedUserId] = useState(null);
   const [dataLoading, setDataLoading] = useState(false);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
 
@@ -92,6 +93,7 @@ export function AuthProvider({ children }) {
     if (!user?.id) {
       setProfile(null);
       setHasPocket(false);
+      setLoadedUserId(null);
       setDataLoading(false);
       return;
     }
@@ -104,6 +106,7 @@ export function AuthProvider({ children }) {
         if (cancelled) return;
         setProfile(nextProfile);
         setHasPocket(nextHasPocket);
+        setLoadedUserId(user.id);
       })
       .finally(() => {
         if (!cancelled) {
@@ -144,10 +147,12 @@ export function AuthProvider({ children }) {
     setSession(null);
     setProfile(null);
     setHasPocket(false);
+    setLoadedUserId(null);
     setIsPasswordRecovery(false);
   }, []);
 
-  const loading = !authInitialized || dataLoading;
+  const isUserDataPending = Boolean(user?.id) && loadedUserId !== user.id;
+  const loading = !authInitialized || dataLoading || isUserDataPending;
 
   const value = useMemo(
     () => ({
