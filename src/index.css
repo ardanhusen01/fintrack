@@ -1,4 +1,6 @@
+/* Memuat kerangka kerja styling Tailwind CSS v4 */
 @import "tailwindcss";
+/* Memuat gaya bawaan komponen dari pustaka HeroUI v3 */
 @import "@heroui/styles";
 
 /* ==========================================================================
@@ -6,130 +8,219 @@
    (Floating Top Pill Dock + Signature Navy Vault + Unified Hairline Ledger)
    ========================================================================== */
 
+/* Definisi variabel warna dan tema default untuk mode terang (Light Mode) */
 :root,
 [data-theme="light"] {
+  /* Memberi tahu browser agar kontrol bawaan (scrollbar, input tanggal) memakai gaya terang */
   color-scheme: light;
 
   /* HeroUI v3 Theme Overrides — Light Mode */
+  /* Warna latar belakang utama halaman */
   --background: #F8FAFC;
+  /* Warna teks utama agar kontras di atas latar terang */
   --foreground: #0F172A;
 
+  /* Warna latar belakang permukaan kartu/panel utama */
   --surface: #FFFFFF;
+  /* Warna teks di atas permukaan kartu */
   --surface-foreground: #0F172A;
+  /* Warna permukaan sekunder (misalnya latar badge atau tombol halus) */
   --surface-secondary: #F1F5F9;
+  /* Warna teks di atas permukaan sekunder */
   --surface-secondary-foreground: #0F172A;
 
+  /* Warna latar elemen melayang seperti modal atau dropdown */
   --overlay: #FFFFFF;
+  /* Warna teks di dalam modal atau dropdown */
   --overlay-foreground: #0F172A;
 
+  /* Warna teks sekunder/redup untuk keterangan tambahan */
   --muted: #64748B;
+  /* Warna latar netral bawaan komponen */
   --default: #F1F5F9;
+  /* Warna teks pada komponen netral */
   --default-foreground: #0F172A;
 
+  /* Warna garis tepi (border) komponen */
   --border: #E2E8F0;
+  /* Warna garis pemisah antar item */
   --separator: #E2E8F0;
 
+  /* Warna latar kolom input formulir */
   --field-background: #FFFFFF;
+  /* Warna teks yang diketik di dalam input formulir */
   --field-foreground: #0F172A;
+  /* Warna garis tepi kolom input formulir */
   --field-border: #E2E8F0;
+  /* Ketebalan garis tepi kolom input formulir */
   --field-border-width: 1px;
 
+  /* Warna aksen utama (biru) untuk tombol penting dan elemen aktif */
   --accent: #2563EB;
+  /* Warna teks di atas latar aksen */
   --accent-foreground: #FFFFFF;
+  /* Warna hijau untuk status berhasil */
   --success: #16A36A;
+  /* Warna teks di atas latar berhasil */
   --success-foreground: #FFFFFF;
+  /* Warna kuning/oranye untuk status peringatan */
   --warning: #F59E0B;
+  /* Warna teks di atas latar peringatan */
   --warning-foreground: #0F172A;
+  /* Warna merah untuk status bahaya atau error */
   --danger: #DC5252;
+  /* Warna teks di atas latar bahaya */
   --danger-foreground: #FFFFFF;
+  /* Warna cincin fokus saat pengguna memakai navigasi keyboard */
   --focus: #2563EB;
 
   /* FinTrack Semantic Tokens — Light Mode */
+  /* Warna biru dongker khas merek FinTrack */
   --ft-navy: #142B4A;
+  /* Variasi navy sedikit lebih terang untuk elemen bertingkat */
   --ft-navy-elevated: #1E3A5F;
+  /* Warna biru utama merek FinTrack */
   --ft-brand: #2563EB;
 
+  /* Warna teks/ikon untuk pemasukan (income) */
   --ft-income: #16A36A;
+  /* Warna latar lembut untuk lencana pemasukan */
   --ft-income-soft: #ECFDF5;
+  /* Warna teks kontras di atas latar lembut pemasukan */
   --ft-income-soft-text: #15803D;
 
+  /* Warna teks/ikon untuk pengeluaran (expense) */
   --ft-expense: #DC5252;
+  /* Warna latar lembut untuk lencana pengeluaran */
   --ft-expense-soft: #FEF2F2;
+  /* Warna teks kontras di atas latar lembut pengeluaran */
   --ft-expense-soft-text: #B91C1C;
 
+  /* Warna utama untuk indikator peringatan */
   --ft-warning: #F59E0B;
+  /* Warna latar lembut untuk kotak peringatan */
   --ft-warning-soft: #FFFBEB;
+  /* Warna teks kontras di atas latar lembut peringatan */
   --ft-warning-soft-text: #B45309;
 
+  /* Warna latar lembut untuk informasi/sorotan biru */
   --ft-info-soft: #EFF6FF;
+  /* Warna teks kontras di atas latar informasi */
   --ft-info-soft-text: #1D4ED8;
 
+  /* Warna latar semi-transparan untuk bar navigasi melayang (dock) */
   --ft-dock-bg: rgba(255, 255, 255, 0.90);
+  /* Bayangan halus agar bar navigasi tampak melayang di atas konten */
   --ft-dock-shadow: 0 8px 28px -12px rgba(20, 43, 74, 0.14), 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
+/* Definisi variabel warna dan tema saat mode gelap (Dark Mode) aktif */
 .dark,
 [data-theme="dark"] {
+  /* Memberi tahu browser agar kontrol bawaan memakai gaya gelap */
   color-scheme: dark;
 
   /* HeroUI v3 Theme Overrides — Dark Mode */
+  /* Warna latar belakang utama halaman pada mode gelap */
   --background: #0B1220;
+  /* Warna teks utama terang agar mudah dibaca di latar gelap */
   --foreground: #F8FAFC;
 
+  /* Warna latar permukaan kartu pada mode gelap */
   --surface: #111C2E;
+  /* Warna teks di atas kartu pada mode gelap */
   --surface-foreground: #F8FAFC;
+  /* Warna permukaan sekunder pada mode gelap */
   --surface-secondary: #1A2940;
+  /* Warna teks di atas permukaan sekunder pada mode gelap */
   --surface-secondary-foreground: #F8FAFC;
 
+  /* Warna latar modal/dropdown pada mode gelap */
   --overlay: #111C2E;
+  /* Warna teks modal/dropdown pada mode gelap */
   --overlay-foreground: #F8FAFC;
 
+  /* Warna teks keterangan redup pada mode gelap */
   --muted: #94A3B8;
+  /* Warna latar netral komponen pada mode gelap */
   --default: #1A2940;
+  /* Warna teks pada komponen netral mode gelap */
   --default-foreground: #F8FAFC;
 
+  /* Warna garis tepi (border) komponen pada mode gelap */
   --border: #29364A;
+  /* Warna garis pemisah antar item pada mode gelap */
   --separator: #29364A;
 
+  /* Warna latar kolom input formulir pada mode gelap */
   --field-background: #111C2E;
+  /* Warna teks kolom input pada mode gelap */
   --field-foreground: #F8FAFC;
+  /* Warna garis tepi kolom input pada mode gelap */
   --field-border: #29364A;
+  /* Ketebalan garis tepi kolom input */
   --field-border-width: 1px;
 
+  /* Warna aksen utama (biru) tetap menonjol di mode gelap */
   --accent: #2563EB;
+  /* Warna teks di atas aksen */
   --accent-foreground: #FFFFFF;
+  /* Warna hijau status berhasil */
   --success: #16A36A;
+  /* Warna teks di atas status berhasil */
   --success-foreground: #FFFFFF;
+  /* Warna kuning/oranye status peringatan */
   --warning: #F59E0B;
+  /* Warna teks gelap agar terbaca di atas warna peringatan terang */
   --warning-foreground: #0B1220;
+  /* Warna merah status bahaya/error */
   --danger: #DC5252;
+  /* Warna teks di atas status bahaya */
   --danger-foreground: #FFFFFF;
+  /* Warna cincin fokus biru cerah agar terlihat jelas di latar gelap */
   --focus: #3B82F6;
 
   /* FinTrack Semantic Tokens — Dark Mode */
+  /* Warna navy dasar merek FinTrack */
   --ft-navy: #142B4A;
+  /* Variasi navy sedikit lebih terang untuk kartu bertingkat */
   --ft-navy-elevated: #1D3B64;
+  /* Warna biru merek FinTrack */
   --ft-brand: #2563EB;
 
+  /* Warna utama pemasukan */
   --ft-income: #16A36A;
+  /* Warna latar hijau transparan untuk lencana pemasukan mode gelap */
   --ft-income-soft: rgba(22, 163, 106, 0.16);
+  /* Warna teks hijau terang di atas lencana pemasukan */
   --ft-income-soft-text: #4ADE80;
 
+  /* Warna utama pengeluaran */
   --ft-expense: #DC5252;
+  /* Warna latar merah transparan untuk lencana pengeluaran mode gelap */
   --ft-expense-soft: rgba(220, 82, 82, 0.16);
+  /* Warna teks merah muda terang di atas lencana pengeluaran */
   --ft-expense-soft-text: #FCA5A5;
 
+  /* Warna utama peringatan */
   --ft-warning: #F59E0B;
+  /* Warna latar kuning transparan untuk lencana peringatan mode gelap */
   --ft-warning-soft: rgba(245, 158, 11, 0.16);
+  /* Warna teks kuning terang di atas lencana peringatan */
   --ft-warning-soft-text: #FCD34D;
 
+  /* Warna latar biru transparan untuk lencana info mode gelap */
   --ft-info-soft: rgba(37, 99, 235, 0.18);
+  /* Warna teks biru muda terang di atas lencana info */
   --ft-info-soft-text: #93C5FD;
 
+  /* Warna latar semi-transparan untuk dock navigasi mode gelap */
   --ft-dock-bg: rgba(17, 28, 46, 0.88);
+  /* Bayangan lebih dalam agar dock tetap tampak melayang di latar gelap */
   --ft-dock-shadow: 0 10px 30px -12px rgba(2, 6, 23, 0.55), 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
+/* Mendaftarkan variabel custom di atas sebagai utilitas warna Tailwind (mis. bg-navy, text-income) */
 @theme inline {
   --color-navy: var(--ft-navy);
   --color-navy-elevated: var(--ft-navy-elevated);
@@ -150,21 +241,28 @@
   --color-info-soft-text: var(--ft-info-soft-text);
 }
 
+/* Aturan gaya dasar (base layer) yang berlaku di seluruh halaman */
 @layer base {
   body {
+    /* Mengatur font utama aplikasi ke Plus Jakarta Sans dengan cadangan font sistem */
     font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    /* Menerapkan warna latar sesuai variabel tema aktif */
     background-color: var(--background);
+    /* Menerapkan warna teks sesuai variabel tema aktif */
     color: var(--foreground);
   }
 
+  /* Kelas bantu agar lebar setiap digit angka sejajar rapi (cocok untuk tabel nominal uang) */
   .tabular-nums {
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum" 1;
   }
 }
 
+/* Kelas komponen khusus FinTrack yang dapat digunakan ulang */
 @layer components {
   /* Option 1: Floating Top Pill Dock */
+  /* Gaya bar navigasi melayang dengan efek kaca buram (glassmorphism) */
   .ft-dock {
     background: var(--ft-dock-bg);
     backdrop-filter: blur(12px);
@@ -174,6 +272,7 @@
   }
 
   /* Option 1: Signature Navy Vault Hero Band */
+  /* Gaya panel hero berwarna navy dengan gradasi cahaya biru di sudut kanan atas */
   .ft-navy-vault {
     background: radial-gradient(circle at top right, rgba(37, 99, 235, 0.28), transparent 55%),
       var(--ft-navy);
@@ -181,9 +280,134 @@
   }
 
   /* Option 1: Unified Hairline Ledger Sheet */
+  /* Gaya lembar catatan/kartu seragam dengan garis tepi tipis dan sudut membulat */
   .ft-ledger-sheet {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 1rem;
+  }
+
+  /* Animasi halus untuk kotak tooltip grafik arus kas agar tidak meluncur dari kiri */
+  .ft-chart-tooltip {
+    animation: ftTooltipFadeIn 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  /* Animasi masuk halus untuk kartu pop-up/toast notifikasi transaksi */
+  .ft-toast-enter {
+    animation: ftToastEnter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  /* Animasi keluar halus sebelum kartu toast dihapus dari layar */
+  .ft-toast-exit {
+    animation: ftToastExit 200ms ease-in forwards;
+  }
+
+  /* Animasi masuk spring lembut untuk modal selebrasi target selesai */
+  .ft-celebration-card {
+    animation: ftCelebrationPop 360ms cubic-bezier(0.22, 1.25, 0.36, 1) both;
+  }
+
+  /* Animasi ikon piala/bintang selebrasi dengan pantulan halus */
+  .ft-celebration-badge {
+    animation: ftBadgeSpring 520ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
+  }
+
+  /* Partikel confetti ringan jatuh halus di sekitar modal selebrasi */
+  .ft-confetti-piece {
+    animation: ftConfettiFall var(--ft-fall-duration, 2.2s) ease-in var(--ft-fall-delay, 0s) forwards;
+  }
+}
+
+/* Menghormati pengaturan aksesibilitas pengguna yang mengurangi animasi */
+@media (prefers-reduced-motion: reduce) {
+  .ft-celebration-card,
+  .ft-celebration-badge,
+  .ft-confetti-piece {
+    animation: none !important;
+  }
+}
+
+/* Keyframe spring lembut untuk kartu modal selebrasi */
+@keyframes ftCelebrationPop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Keyframe pantulan halus untuk ikon utama selebrasi */
+@keyframes ftBadgeSpring {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) rotate(-8deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.08) rotate(3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+/* Keyframe partikel confetti jatuh dan memudar */
+@keyframes ftConfettiFall {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px) rotate(0deg) scale(0.9);
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(290px) rotate(var(--ft-spin, 240deg)) scale(0.8);
+  }
+}
+
+/* Keyframe fade + scale ringan untuk tooltip grafik */
+@keyframes ftTooltipFadeIn {
+  /* Kondisi awal saat tooltip muncul di dekat batang aktif */
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.985);
+  }
+  /* Kondisi akhir stabil tepat di posisi batang aktif */
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Keyframe animasi masuk kartu toast dari atas kanan */
+@keyframes ftToastEnter {
+  /* Mulai sedikit terangkat dan transparan */
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.97);
+  }
+  /* Berhenti mulus di posisi tampilan normal */
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Keyframe animasi keluar kartu toast ke arah atas */
+@keyframes ftToastExit {
+  /* Mulai dari kondisi penuh terlihat */
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  /* Menghilang lembut ke atas */
+  to {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
   }
 }

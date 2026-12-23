@@ -1,18 +1,30 @@
+<!-- Menandakan dokumen ini menggunakan standar HTML5 -->
 <!doctype html>
+<!-- Elemen akar HTML: bahasa diset ke Indonesia (id) dan tema awal adalah terang (light) -->
 <html lang="id" data-theme="light">
+  <!-- Bagian head berisi metadata, judul tab, dan pemuatan font eksternal -->
   <head>
+    <!-- Mengatur pengodean karakter UTF-8 agar semua huruf dan simbol tampil benar -->
     <meta charset="UTF-8" />
+    <!-- Mengatur tampilan responsif agar lebar halaman mengikuti ukuran layar perangkat -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Judul halaman yang muncul di tab browser pengguna -->
     <title>FinTrack — Pengelolaan Keuangan Pribadi</title>
+    <!-- Membuka koneksi awal ke server Google Fonts agar font lebih cepat dimuat -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <!-- Membuka koneksi awal ke server file font Google dengan mode CORS (crossorigin) -->
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Memuat font Plus Jakarta Sans dengan ketebalan 400, 500, 600, dan 700 -->
     <link
       href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
   </head>
+  <!-- Bagian body: menerapkan warna latar, warna teks tema, dan penghalusan font (antialiased) -->
   <body class="bg-background text-foreground antialiased">
+    <!-- Wadah kosong tempat seluruh aplikasi React akan dipasang (di-mount) -->
     <div id="root"></div>
+    <!-- Memuat file JavaScript utama React sebagai ES module -->
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

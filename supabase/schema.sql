@@ -2,7 +2,7 @@
 -- FinTrack Database Schema Archive & Backup (Supabase / PostgreSQL)
 -- Sinkronisasi dengan project Supabase live: dmqlwrbfgbxlleilzhut (FINTRACK)
 -- Mencakup: 10 tabel public, constraint, index, RLS, storage bucket/policy,
---           8 fungsi RPC & trigger function, serta trigger auth.users.
+--           9 fungsi RPC & trigger function, serta trigger auth.users.
 -- ============================================================================
 
 -- ============================================================================
@@ -132,23 +132,30 @@ alter table public.transactions enable row level security;
 
 -- 1.6 Transaction Allocation Splits
 create table if not exists public.transaction_allocation_splits (
+  id uuid not null default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   transaction_id uuid not null,
-  allocation_id uuid not null,
+  allocation_id uuid,
+  allocation_name text,
   pocket_id uuid not null,
   direction text not null
     constraint transaction_allocation_splits_direction_check check (direction in ('source', 'destination')),
   amount numeric(14,2) not null
     constraint transaction_allocation_splits_amount_check check (amount > 0),
   created_at timestamptz not null default now(),
-  constraint transaction_allocation_splits_pkey primary key (transaction_id, allocation_id, direction),
+  constraint transaction_allocation_splits_pkey primary key (id),
   constraint transaction_allocation_splits_transaction_id_user_id_fkey
     foreign key (transaction_id, user_id)
     references public.transactions (id, user_id)
     on delete cascade,
-  constraint transaction_allocation_splits_allocation_id_pocket_id_user_fkey
-    foreign key (allocation_id, pocket_id, user_id)
-    references public.allocations (id, pocket_id, user_id)
+  constraint transaction_allocation_splits_pocket_id_user_id_fkey
+    foreign key (pocket_id, user_id)
+    references public.pockets (id, user_id)
+    on delete cascade,
+  constraint transaction_allocation_splits_allocation_id_fkey
+    foreign key (allocation_id)
+    references public.allocations (id)
+    on delete set null
 );
 
 alter table public.transaction_allocation_splits enable row level security;
@@ -201,7 +208,7 @@ create table if not exists public.goals (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   pocket_id uuid not null,
-  allocation_id uuid not null,
+  allocation_id uuid,
   name text not null
     constraint goals_name_check check (length(trim(name)) > 0),
   icon text,
@@ -216,12 +223,14 @@ create table if not exists public.goals (
     constraint goals_status_check check (status in ('active', 'completed', 'cancelled')),
   created_at timestamptz not null default now(),
   constraint goals_id_user_id_key unique (id, user_id),
+  constraint goals_completed_amount_check check (status <> 'completed' or current_amount >= target_amount),
   constraint goals_pocket_id_user_id_fkey
     foreign key (pocket_id, user_id)
     references public.pockets (id, user_id),
-  constraint goals_allocation_id_pocket_id_user_id_fkey
-    foreign key (allocation_id, pocket_id, user_id)
-    references public.allocations (id, pocket_id, user_id)
+  constraint goals_allocation_id_fkey
+    foreign key (allocation_id)
+    references public.allocations (id)
+    on delete set null
 );
 
 alter table public.goals enable row level security;
@@ -245,9 +254,10 @@ create table if not exists public.goal_contributions (
   constraint goal_contributions_pocket_id_user_id_fkey
     foreign key (pocket_id, user_id)
     references public.pockets (id, user_id),
-  constraint goal_contributions_allocation_id_pocket_id_user_id_fkey
-    foreign key (allocation_id, pocket_id, user_id)
-    references public.allocations (id, pocket_id, user_id)
+  constraint goal_contributions_allocation_id_fkey
+    foreign key (allocation_id)
+    references public.allocations (id)
+    on delete set null
 );
 
 alter table public.goal_contributions enable row level security;
@@ -283,6 +293,10 @@ create index if not exists tx_splits_alloc_pocket_user_idx
 create index if not exists tx_splits_tx_user_idx
   on public.transaction_allocation_splits using btree (transaction_id, user_id);
 
+create unique index if not exists tx_splits_unique_active_alloc_idx
+  on public.transaction_allocation_splits (transaction_id, allocation_id, direction)
+  where (allocation_id is not null);
+
 create index if not exists tx_splits_user_id_idx
   on public.transaction_allocation_splits using btree (user_id);
 
@@ -300,7 +314,7 @@ create index if not exists note_items_user_id_idx
 
 create unique index if not exists goals_active_allocation_unique
   on public.goals using btree (allocation_id)
-  where (status = 'active');
+  where (status = 'active' and allocation_id is not null);
 
 create index if not exists goals_alloc_pocket_user_idx
   on public.goals using btree (allocation_id, pocket_id, user_id);
@@ -524,16 +538,13 @@ as $function$
   );
 $function$;
 
--- 5.3 Save Pocket Allocations atomically
-create or replace function public.save_pocket_allocations(
-  p_pocket_id uuid,
-  p_allocations jsonb
-)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $function$
+-- 5.3 Save Pocket Allocations atomically (supports optional deletion & has_allocation = false)
+CREATE OR REPLACE FUNCTION public.save_pocket_allocations(p_pocket_id uuid, p_allocations jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 declare
   v_user_id uuid;
   v_pocket public.pockets%rowtype;
@@ -558,46 +569,103 @@ begin
   for update;
 
   if not found then
-    raise exception 'Pocket tidak ditemukan.';
+    raise exception 'Kantong tidak ditemukan.';
   end if;
 
-  if p_allocations is null
-     or jsonb_typeof(p_allocations) <> 'array'
-     or jsonb_array_length(p_allocations) = 0 then
-    raise exception 'Minimal harus ada 1 pos Allocation.';
+  if p_allocations is null or jsonb_typeof(p_allocations) <> 'array' then
+    raise exception 'Data pos alokasi tidak valid.';
   end if;
 
+  -- Skenario B: Hapus semua / Allocation terakhir
+  if jsonb_array_length(p_allocations) = 0 then
+    select *
+    into v_active_goal
+    from public.goals
+    where pocket_id = p_pocket_id
+      and user_id = v_user_id
+      and status = 'active'
+      and allocation_id is not null
+    limit 1;
+
+    if found then
+      raise exception 'Pos alokasi tidak dapat dihapus karena masih terhubung dengan Target Tabungan aktif "%". Selesaikan atau batalkan Target tersebut terlebih dahulu.',
+        v_active_goal.name;
+    end if;
+
+    update public.transaction_allocation_splits s
+    set allocation_name = a.name
+    from public.allocations a
+    where s.allocation_id = a.id
+      and a.pocket_id = p_pocket_id
+      and a.user_id = v_user_id
+      and s.user_id = v_user_id;
+
+    delete from public.allocations
+    where pocket_id = p_pocket_id
+      and user_id = v_user_id;
+
+    update public.pockets
+    set has_allocation = false
+    where id = p_pocket_id
+      and user_id = v_user_id;
+
+    return;
+  end if;
+
+  -- Skenario A: Tambah / ubah / hapus sebagian pos alokasi
   select coalesce(sum((item ->> 'balance')::numeric(14,2)), 0)
   into v_total_alloc
   from jsonb_array_elements(p_allocations) as item;
 
   if v_total_alloc <> v_pocket.current_balance then
-    raise exception 'Total Allocation (Rp%) harus sama dengan saldo Pocket (Rp%). Sisa dana harus Rp0.',
+    raise exception 'Total alokasi (Rp%) harus sama dengan saldo kantong (Rp%). Sisa dana harus Rp0.',
       v_total_alloc, v_pocket.current_balance;
   end if;
 
-  -- Cegah penghapusan Allocation yang sedang terikat ke Goal
-  if exists (
-    select 1
-    from public.goals g
-    where g.pocket_id = p_pocket_id
-      and g.user_id = v_user_id
-      and g.allocation_id not in (
-        select (item ->> 'id')::uuid
-        from jsonb_array_elements(p_allocations) as item
-        where nullif(item ->> 'id', '') is not null
-      )
-  ) then
-    raise exception 'Allocation yang terhubung dengan Goal tidak dapat dihapus.';
-  end if;
-
-  delete from public.allocations
-  where pocket_id = p_pocket_id
-    and user_id = v_user_id
-    and id not in (
-      select (item ->> 'id')::uuid
+  -- Cek apakah ada pos alokasi yang sedang terikat Target Tabungan aktif yang ikut dihapus
+  select g.*
+  into v_active_goal
+  from public.goals g
+  where g.pocket_id = p_pocket_id
+    and g.user_id = v_user_id
+    and g.status = 'active'
+    and g.allocation_id is not null
+    and not exists (
+      select 1
       from jsonb_array_elements(p_allocations) as item
       where nullif(item ->> 'id', '') is not null
+        and (item ->> 'id')::uuid = g.allocation_id
+    )
+  limit 1;
+
+  if found then
+    raise exception 'Pos alokasi yang terhubung dengan Target Tabungan aktif "%" tidak dapat dihapus. Selesaikan atau batalkan Target tersebut terlebih dahulu.',
+      v_active_goal.name;
+  end if;
+
+  -- Simpan snapshot nama pos alokasi pada riwayat splits sebelum pos dihapus
+  update public.transaction_allocation_splits s
+  set allocation_name = a.name
+  from public.allocations a
+  where s.allocation_id = a.id
+    and a.pocket_id = p_pocket_id
+    and a.user_id = v_user_id
+    and s.user_id = v_user_id
+    and not exists (
+      select 1
+      from jsonb_array_elements(p_allocations) as item
+      where nullif(item ->> 'id', '') is not null
+        and (item ->> 'id')::uuid = a.id
+    );
+
+  delete from public.allocations a
+  where a.pocket_id = p_pocket_id
+    and a.user_id = v_user_id
+    and not exists (
+      select 1
+      from jsonb_array_elements(p_allocations) as item
+      where nullif(item ->> 'id', '') is not null
+        and (item ->> 'id')::uuid = a.id
     );
 
   for v_item in select * from jsonb_array_elements(p_allocations)
@@ -608,15 +676,14 @@ begin
     v_desc := nullif(trim(coalesce(v_item ->> 'description', '')), '');
 
     if v_name = '' then
-      raise exception 'Nama Allocation tidak boleh kosong.';
+      raise exception 'Nama pos alokasi tidak boleh kosong.';
     end if;
 
     if v_balance < 0 then
-      raise exception 'Nominal Allocation "%" tidak boleh negatif.', v_name;
+      raise exception 'Nominal pos alokasi "%" tidak boleh negatif.', v_name;
     end if;
 
     if v_alloc_id is not null then
-      -- Jaga sinkronisasi 100% jika Allocation ini milik Goal aktif
       select *
       into v_active_goal
       from public.goals
@@ -625,7 +692,7 @@ begin
         and status = 'active';
 
       if found and v_balance <> v_active_goal.current_amount then
-        raise exception 'Nominal Allocation "%" terikat pada Goal aktif "%" (Rp%) dan hanya dapat diubah melalui kontribusi Goal.',
+        raise exception 'Nominal pos alokasi "%" terikat pada Target Tabungan aktif "%" (Rp%) dan hanya dapat diubah melalui setoran Target.',
           v_name, v_active_goal.name, v_active_goal.current_amount;
       end if;
 
@@ -638,7 +705,7 @@ begin
         and user_id = v_user_id;
 
       if not found then
-        raise exception 'Allocation yang ingin diubah tidak ditemukan.';
+        raise exception 'Pos alokasi yang ingin diubah tidak ditemukan.';
       end if;
     else
       insert into public.allocations (pocket_id, user_id, name, balance, description)
@@ -653,22 +720,13 @@ begin
 end;
 $function$;
 
--- 5.4 Create Goal (1-to-1 with dedicated Allocation)
-create or replace function public.create_goal(
-  p_name text,
-  p_target_amount numeric,
-  p_target_date date,
-  p_pocket_id uuid,
-  p_allocation_id uuid default null,
-  p_icon text default 'flag',
-  p_color text default '#2563EB',
-  p_description text default null
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $function$
+-- 5.4 Create Goal (supports Pocket with or without Allocation, no auto-create)
+CREATE OR REPLACE FUNCTION public.create_goal(p_name text, p_target_amount numeric, p_target_date date, p_pocket_id uuid, p_allocation_id uuid DEFAULT NULL::uuid, p_icon text DEFAULT 'flag'::text, p_color text DEFAULT '#2563EB'::text, p_description text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 declare
   v_user_id uuid;
   v_name text;
@@ -686,15 +744,15 @@ begin
 
   v_name := trim(coalesce(p_name, ''));
   if v_name = '' then
-    raise exception 'Nama Goal tidak boleh kosong.';
+    raise exception 'Nama Target Tabungan tidak boleh kosong.';
   end if;
 
   if p_target_amount is null or p_target_amount <= 0 then
-    raise exception 'Target nominal Goal harus lebih besar dari Rp0.';
+    raise exception 'Target nominal harus lebih besar dari Rp0.';
   end if;
 
   if p_target_date is null then
-    raise exception 'Target tanggal Goal wajib diisi.';
+    raise exception 'Target tanggal wajib diisi.';
   end if;
 
   select *
@@ -706,12 +764,13 @@ begin
   for update;
 
   if not found then
-    raise exception 'Pocket tujuan Goal tidak ditemukan atau tidak aktif.';
+    raise exception 'Kantong tujuan Target tidak ditemukan atau tidak aktif.';
   end if;
 
-  if p_allocation_id is not null then
-    if not v_pocket.has_allocation then
-      raise exception 'Pocket ini tidak mengaktifkan fitur Allocation.';
+  if v_pocket.has_allocation then
+    if p_allocation_id is null then
+      raise exception 'Kantong "%" menggunakan fitur Alokasi. Silakan pilih pos Alokasi wadah target terlebih dahulu.',
+        v_pocket.name;
     end if;
 
     select *
@@ -723,7 +782,7 @@ begin
     for update;
 
     if not found then
-      raise exception 'Allocation tujuan tidak ditemukan pada Pocket yang dipilih.';
+      raise exception 'Pos alokasi tujuan tidak ditemukan pada Kantong yang dipilih.';
     end if;
 
     if exists (
@@ -733,29 +792,17 @@ begin
         and user_id = v_user_id
         and status = 'active'
     ) then
-      raise exception 'Allocation "%" sedang dipakai oleh Goal aktif lain.', v_alloc.name;
+      raise exception 'Pos alokasi "%" sedang dipakai oleh Target Tabungan aktif lain.', v_alloc.name;
     end if;
 
     v_alloc_id := v_alloc.id;
     v_initial_amount := v_alloc.balance;
   else
-    -- Buat Allocation wadah khusus baru bersaldo Rp0 di dalam Pocket tujuan
-    if not v_pocket.has_allocation and v_pocket.current_balance > 0 then
-      raise exception 'Pocket "%" memiliki saldo tanpa Allocation. Aktifkan Allocation pada Pocket terlebih dahulu.',
-        v_pocket.name;
+    if p_allocation_id is not null then
+      raise exception 'Kantong "%" tidak menggunakan fitur Alokasi.', v_pocket.name;
     end if;
 
-    if not v_pocket.has_allocation then
-      update public.pockets
-      set has_allocation = true
-      where id = p_pocket_id
-        and user_id = v_user_id;
-    end if;
-
-    insert into public.allocations (pocket_id, user_id, name, balance, description)
-    values (p_pocket_id, v_user_id, v_name, 0, 'Wadah khusus Goal: ' || v_name)
-    returning id into v_alloc_id;
-
+    v_alloc_id := null;
     v_initial_amount := 0;
   end if;
 
@@ -789,7 +836,7 @@ begin
     )
     values (
       v_goal_id, v_user_id, p_pocket_id, v_alloc_id,
-      v_initial_amount, current_date, 'Saldo awal dari Allocation ' || v_alloc.name
+      v_initial_amount, current_date, 'Saldo awal dari pos alokasi ' || v_alloc.name
     );
   end if;
 
@@ -803,20 +850,13 @@ begin
 end;
 $function$;
 
--- 5.5 Add Goal Contribution (Real Balance Transfer)
-create or replace function public.add_goal_contribution(
-  p_goal_id uuid,
-  p_pocket_id uuid,
-  p_allocation_id uuid default null,
-  p_amount numeric default 0,
-  p_contribution_date date default current_date,
-  p_notes text default null
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $function$
+-- 5.5 Add Goal Contribution (Real Balance Transfer + simple Pocket support)
+CREATE OR REPLACE FUNCTION public.add_goal_contribution(p_goal_id uuid, p_pocket_id uuid, p_allocation_id uuid DEFAULT NULL::uuid, p_amount numeric DEFAULT 0, p_contribution_date date DEFAULT CURRENT_DATE, p_notes text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 declare
   v_user_id uuid;
   v_goal public.goals%rowtype;
@@ -824,6 +864,8 @@ declare
   v_dest_pocket public.pockets%rowtype;
   v_source_alloc public.allocations%rowtype;
   v_dest_alloc public.allocations%rowtype;
+  v_reserved_amount numeric(14,2);
+  v_available_balance numeric(14,2);
   v_result jsonb;
 begin
   v_user_id := (select auth.uid());
@@ -832,7 +874,7 @@ begin
   end if;
 
   if p_amount is null or p_amount <= 0 then
-    raise exception 'Nominal kontribusi harus lebih besar dari Rp0.';
+    raise exception 'Nominal setoran harus lebih besar dari Rp0.';
   end if;
 
   select *
@@ -843,15 +885,11 @@ begin
   for update;
 
   if not found then
-    raise exception 'Goal tidak ditemukan.';
+    raise exception 'Target Tabungan tidak ditemukan.';
   end if;
 
   if v_goal.status <> 'active' then
-    raise exception 'Kontribusi hanya dapat ditambahkan pada Goal yang masih berjalan.';
-  end if;
-
-  if v_goal.allocation_id is null then
-    raise exception 'Goal ini belum memiliki Allocation wadah tujuan yang valid.';
+    raise exception 'Setoran hanya dapat ditambahkan pada Target Tabungan yang masih berjalan.';
   end if;
 
   perform 1
@@ -869,7 +907,7 @@ begin
     and is_active = true;
 
   if not found then
-    raise exception 'Pocket sumber tidak ditemukan atau sudah tidak aktif.';
+    raise exception 'Kantong sumber tidak ditemukan atau sudah tidak aktif.';
   end if;
 
   select *
@@ -880,77 +918,22 @@ begin
     and is_active = true;
 
   if not found then
-    raise exception 'Pocket tujuan Goal tidak ditemukan atau sudah tidak aktif.';
+    raise exception 'Kantong tujuan Target tidak ditemukan atau sudah tidak aktif.';
   end if;
 
-  if not v_dest_pocket.has_allocation then
-    raise exception 'Pocket tujuan Goal wajib mengaktifkan Allocation.';
-  end if;
-
-  if p_pocket_id = v_goal.pocket_id then
-    -- SKENARIO A: Sumber dari Pocket yang SAMA dengan tujuan Goal
-    if p_allocation_id is null then
-      raise exception 'Sumber dari Pocket yang sama wajib memilih Allocation sumber lain.';
+  if v_goal.allocation_id is not null then
+    if not v_dest_pocket.has_allocation then
+      raise exception 'Kantong tujuan Target wajib mengaktifkan fitur Alokasi.';
     end if;
 
-    if p_allocation_id = v_goal.allocation_id then
-      raise exception 'Allocation sumber tidak boleh sama dengan Allocation tujuan Goal.';
-    end if;
-
-    perform 1
-    from public.allocations
-    where user_id = v_user_id
-      and id in (p_allocation_id, v_goal.allocation_id)
-    order by id
-    for update;
-
-    select *
-    into v_source_alloc
-    from public.allocations
-    where id = p_allocation_id
-      and pocket_id = p_pocket_id
-      and user_id = v_user_id;
-
-    if not found then
-      raise exception 'Allocation sumber tidak ditemukan pada Pocket tersebut.';
-    end if;
-
-    select *
-    into v_dest_alloc
-    from public.allocations
-    where id = v_goal.allocation_id
-      and pocket_id = v_goal.pocket_id
-      and user_id = v_user_id;
-
-    if not found then
-      raise exception 'Allocation tujuan Goal tidak ditemukan.';
-    end if;
-
-    if v_source_alloc.balance < p_amount then
-      raise exception 'Saldo Allocation sumber "%" tidak mencukupi (tersedia Rp%).',
-        v_source_alloc.name, v_source_alloc.balance;
-    end if;
-
-    update public.allocations
-    set balance = balance - p_amount
-    where id = v_source_alloc.id
-      and user_id = v_user_id;
-
-    update public.allocations
-    set balance = balance + p_amount
-    where id = v_dest_alloc.id
-      and user_id = v_user_id;
-
-  else
-    -- SKENARIO B: Sumber dari Pocket yang BERBEDA dengan tujuan Goal
-    if v_source_pocket.current_balance < p_amount then
-      raise exception 'Saldo Pocket sumber "%" tidak mencukupi (tersedia Rp%).',
-        v_source_pocket.name, v_source_pocket.current_balance;
-    end if;
-
-    if v_source_pocket.has_allocation then
+    if p_pocket_id = v_goal.pocket_id then
+      -- SKENARIO A (Goal ber-alokasi): Sumber dari Kantong yang SAMA
       if p_allocation_id is null then
-        raise exception 'Pocket sumber menggunakan Allocation. Wajib memilih Allocation sumber.';
+        raise exception 'Sumber dari Kantong yang sama wajib memilih pos alokasi sumber lain.';
+      end if;
+
+      if p_allocation_id = v_goal.allocation_id then
+        raise exception 'Pos alokasi sumber tidak boleh sama dengan wadah pos alokasi Target.';
       end if;
 
       perform 1
@@ -968,7 +951,7 @@ begin
         and user_id = v_user_id;
 
       if not found then
-        raise exception 'Allocation sumber tidak ditemukan pada Pocket sumber.';
+        raise exception 'Pos alokasi sumber tidak ditemukan pada Kantong tersebut.';
       end if;
 
       select *
@@ -979,11 +962,11 @@ begin
         and user_id = v_user_id;
 
       if not found then
-        raise exception 'Allocation tujuan Goal tidak ditemukan.';
+        raise exception 'Pos alokasi tujuan Target tidak ditemukan.';
       end if;
 
       if v_source_alloc.balance < p_amount then
-        raise exception 'Saldo Allocation sumber "%" tidak mencukupi (tersedia Rp%).',
+        raise exception 'Saldo pos alokasi sumber "%" tidak mencukupi (tersedia Rp%).',
           v_source_alloc.name, v_source_alloc.balance;
       end if;
 
@@ -991,38 +974,167 @@ begin
       set balance = balance - p_amount
       where id = v_source_alloc.id
         and user_id = v_user_id;
+
+      update public.allocations
+      set balance = balance + p_amount
+      where id = v_dest_alloc.id
+        and user_id = v_user_id;
     else
-      if p_allocation_id is not null then
-        raise exception 'Pocket sumber tidak menggunakan Allocation, sehingga Allocation sumber harus kosong.';
+      -- SKENARIO B (Goal ber-alokasi): Sumber dari Kantong yang BERBEDA
+      if v_source_pocket.current_balance < p_amount then
+        raise exception 'Saldo Kantong sumber "%" tidak mencukupi (tersedia Rp%).',
+          v_source_pocket.name, v_source_pocket.current_balance;
       end if;
 
-      select *
-      into v_dest_alloc
-      from public.allocations
-      where id = v_goal.allocation_id
-        and pocket_id = v_goal.pocket_id
-        and user_id = v_user_id
-      for update;
+      if v_source_pocket.has_allocation then
+        if p_allocation_id is null then
+          raise exception 'Kantong sumber menggunakan Alokasi. Wajib memilih pos alokasi sumber.';
+        end if;
 
-      if not found then
-        raise exception 'Allocation tujuan Goal tidak ditemukan.';
+        perform 1
+        from public.allocations
+        where user_id = v_user_id
+          and id in (p_allocation_id, v_goal.allocation_id)
+        order by id
+        for update;
+
+        select *
+        into v_source_alloc
+        from public.allocations
+        where id = p_allocation_id
+          and pocket_id = p_pocket_id
+          and user_id = v_user_id;
+
+        if not found then
+          raise exception 'Pos alokasi sumber tidak ditemukan pada Kantong sumber.';
+        end if;
+
+        select *
+        into v_dest_alloc
+        from public.allocations
+        where id = v_goal.allocation_id
+          and pocket_id = v_goal.pocket_id
+          and user_id = v_user_id;
+
+        if not found then
+          raise exception 'Pos alokasi tujuan Target tidak ditemukan.';
+        end if;
+
+        if v_source_alloc.balance < p_amount then
+          raise exception 'Saldo pos alokasi sumber "%" tidak mencukupi (tersedia Rp%).',
+            v_source_alloc.name, v_source_alloc.balance;
+        end if;
+
+        update public.allocations
+        set balance = balance - p_amount
+        where id = v_source_alloc.id
+          and user_id = v_user_id;
+      else
+        if p_allocation_id is not null then
+          raise exception 'Kantong sumber tidak menggunakan Alokasi, sehingga pos alokasi sumber harus kosong.';
+        end if;
+
+        select *
+        into v_dest_alloc
+        from public.allocations
+        where id = v_goal.allocation_id
+          and pocket_id = v_goal.pocket_id
+          and user_id = v_user_id
+        for update;
+
+        if not found then
+          raise exception 'Pos alokasi tujuan Target tidak ditemukan.';
+        end if;
       end if;
+
+      update public.pockets
+      set current_balance = current_balance - p_amount
+      where id = v_source_pocket.id
+        and user_id = v_user_id;
+
+      update public.pockets
+      set current_balance = current_balance + p_amount
+      where id = v_dest_pocket.id
+        and user_id = v_user_id;
+
+      update public.allocations
+      set balance = balance + p_amount
+      where id = v_dest_alloc.id
+        and user_id = v_user_id;
+    end if;
+  else
+    -- GOAL TANPA ALOKASI (langsung terhubung ke Pocket)
+    if v_dest_pocket.has_allocation then
+      raise exception 'Kantong tujuan "%" kini mengaktifkan Alokasi sehingga Target tanpa alokasi ini tidak dapat menerima setoran langsung.',
+        v_dest_pocket.name;
     end if;
 
-    update public.pockets
-    set current_balance = current_balance - p_amount
-    where id = v_source_pocket.id
-      and user_id = v_user_id;
+    if p_pocket_id = v_goal.pocket_id then
+      if p_allocation_id is not null then
+        raise exception 'Kantong ini tidak menggunakan Alokasi.';
+      end if;
 
-    update public.pockets
-    set current_balance = current_balance + p_amount
-    where id = v_dest_pocket.id
-      and user_id = v_user_id;
+      select coalesce(sum(current_amount), 0)
+      into v_reserved_amount
+      from public.goals
+      where pocket_id = v_dest_pocket.id
+        and user_id = v_user_id
+        and status = 'active'
+        and allocation_id is null;
 
-    update public.allocations
-    set balance = balance + p_amount
-    where id = v_dest_alloc.id
-      and user_id = v_user_id;
+      v_available_balance := greatest(0, v_dest_pocket.current_balance - v_reserved_amount);
+      if v_available_balance < p_amount then
+        raise exception 'Saldo bebas pada Kantong "%" tidak mencukupi untuk disisihkan ke Target (tersedia Rp%).',
+          v_dest_pocket.name, v_available_balance;
+      end if;
+    else
+      if v_source_pocket.current_balance < p_amount then
+        raise exception 'Saldo Kantong sumber "%" tidak mencukupi (tersedia Rp%).',
+          v_source_pocket.name, v_source_pocket.current_balance;
+      end if;
+
+      if v_source_pocket.has_allocation then
+        if p_allocation_id is null then
+          raise exception 'Kantong sumber menggunakan Alokasi. Wajib memilih pos alokasi sumber.';
+        end if;
+
+        select *
+        into v_source_alloc
+        from public.allocations
+        where id = p_allocation_id
+          and pocket_id = p_pocket_id
+          and user_id = v_user_id
+        for update;
+
+        if not found then
+          raise exception 'Pos alokasi sumber tidak ditemukan pada Kantong sumber.';
+        end if;
+
+        if v_source_alloc.balance < p_amount then
+          raise exception 'Saldo pos alokasi sumber "%" tidak mencukupi (tersedia Rp%).',
+            v_source_alloc.name, v_source_alloc.balance;
+        end if;
+
+        update public.allocations
+        set balance = balance - p_amount
+        where id = v_source_alloc.id
+          and user_id = v_user_id;
+      else
+        if p_allocation_id is not null then
+          raise exception 'Kantong sumber tidak menggunakan Alokasi, sehingga pos alokasi sumber harus kosong.';
+        end if;
+      end if;
+
+      update public.pockets
+      set current_balance = current_balance - p_amount
+      where id = v_source_pocket.id
+        and user_id = v_user_id;
+
+      update public.pockets
+      set current_balance = current_balance + p_amount
+      where id = v_dest_pocket.id
+        and user_id = v_user_id;
+    end if;
   end if;
 
   insert into public.goal_contributions (
@@ -1057,24 +1169,105 @@ begin
 end;
 $function$;
 
--- 5.6 Create Transaction (Income / Expense / Transfer + Splits)
-create or replace function public.create_transaction(
-  p_type text,
-  p_amount numeric,
-  p_title text,
-  p_pocket_id uuid,
-  p_transaction_date date default current_date,
-  p_category_id uuid default null,
-  p_to_pocket_id uuid default null,
-  p_notes text default null,
-  p_source_splits jsonb default null,
-  p_destination_splits jsonb default null
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $function$
+-- 5.6 Complete Goal (enforces linked balance & collected amount >= target)
+CREATE OR REPLACE FUNCTION public.complete_goal(p_goal_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_user_id uuid;
+  v_goal public.goals%rowtype;
+  v_pocket public.pockets%rowtype;
+  v_alloc public.allocations%rowtype;
+  v_linked_balance numeric(14,2);
+  v_effective_amount numeric(14,2);
+begin
+  v_user_id := (select auth.uid());
+  if v_user_id is null then
+    raise exception 'Sesi login tidak ditemukan. Silakan login kembali.';
+  end if;
+
+  select *
+  into v_goal
+  from public.goals
+  where id = p_goal_id
+    and user_id = v_user_id
+  for update;
+
+  if not found then
+    raise exception 'Target Tabungan tidak ditemukan.';
+  end if;
+
+  if v_goal.status = 'completed' then
+    return jsonb_build_object(
+      'id', v_goal.id,
+      'status', 'completed',
+      'current_amount', v_goal.current_amount,
+      'target_amount', v_goal.target_amount
+    );
+  end if;
+
+  if v_goal.status = 'cancelled' then
+    raise exception 'Target Tabungan yang sudah dibatalkan tidak dapat diselesaikan.';
+  end if;
+
+  select *
+  into v_pocket
+  from public.pockets
+  where id = v_goal.pocket_id
+    and user_id = v_user_id
+  for update;
+
+  if not found then
+    raise exception 'Kantong terkait Target Tabungan tidak ditemukan.';
+  end if;
+
+  if v_goal.allocation_id is not null then
+    select *
+    into v_alloc
+    from public.allocations
+    where id = v_goal.allocation_id
+      and user_id = v_user_id
+    for update;
+
+    v_linked_balance := coalesce(v_alloc.balance, 0);
+  else
+    v_linked_balance := coalesce(v_pocket.current_balance, 0);
+  end if;
+
+  v_effective_amount := least(v_goal.current_amount, v_linked_balance);
+
+  if v_effective_amount < v_goal.target_amount then
+    raise exception 'Target belum dapat diselesaikan karena dana saat ini (Rp%) belum mencapai target (Rp%). Kekurangan: Rp%.',
+      v_effective_amount, v_goal.target_amount, (v_goal.target_amount - v_effective_amount);
+  end if;
+
+  update public.goals
+  set status = 'completed'
+  where id = p_goal_id
+    and user_id = v_user_id;
+
+  return jsonb_build_object(
+    'id', v_goal.id,
+    'status', 'completed',
+    'current_amount', v_goal.current_amount,
+    'target_amount', v_goal.target_amount
+  );
+end;
+$function$;
+
+revoke all on function public.complete_goal(uuid) from public, anon;
+grant execute on function public.complete_goal(uuid) to authenticated, service_role;
+
+-- 5.7 Create Transaction (Income / Expense / Transfer + Splits with allocation_name snapshot)
+CREATE OR REPLACE FUNCTION public.create_transaction(p_type text, p_amount numeric, p_title text, p_pocket_id uuid, p_transaction_date date DEFAULT CURRENT_DATE, p_category_id uuid DEFAULT NULL::uuid, p_to_pocket_id uuid DEFAULT NULL::uuid, p_notes text DEFAULT NULL::text, p_source_splits jsonb DEFAULT NULL::jsonb, p_destination_splits jsonb DEFAULT NULL::jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 declare
   v_user_id uuid;
   v_title text;
@@ -1108,7 +1301,7 @@ begin
   end if;
 
   if p_pocket_id is null then
-    raise exception 'Pocket wajib dipilih.';
+    raise exception 'Kantong wajib dipilih.';
   end if;
 
   if p_type in ('income', 'expense') then
@@ -1117,7 +1310,7 @@ begin
     end if;
 
     if p_to_pocket_id is not null then
-      raise exception 'Pocket tujuan hanya berlaku untuk transaksi transfer.';
+      raise exception 'Kantong tujuan hanya berlaku untuk transaksi transfer.';
     end if;
 
     select *
@@ -1139,7 +1332,7 @@ begin
     end if;
 
     if p_to_pocket_id is null or p_to_pocket_id = p_pocket_id then
-      raise exception 'Pocket sumber dan Pocket tujuan transfer harus berbeda.';
+      raise exception 'Kantong sumber dan Kantong tujuan transfer harus berbeda.';
     end if;
   end if;
 
@@ -1158,7 +1351,7 @@ begin
     and is_active = true;
 
   if not found then
-    raise exception 'Pocket tidak ditemukan atau sudah tidak aktif.';
+    raise exception 'Kantong tidak ditemukan atau sudah tidak aktif.';
   end if;
 
   if p_type = 'transfer' then
@@ -1170,7 +1363,7 @@ begin
       and is_active = true;
 
     if not found then
-      raise exception 'Pocket tujuan tidak ditemukan atau sudah tidak aktif.';
+      raise exception 'Kantong tujuan tidak ditemukan atau sudah tidak aktif.';
     end if;
   end if;
 
@@ -1196,21 +1389,21 @@ begin
     if p_source_splits is not null
        and jsonb_typeof(p_source_splits) <> 'null'
        and (jsonb_typeof(p_source_splits) <> 'array' or jsonb_array_length(p_source_splits) > 0) then
-      raise exception 'Transaksi pemasukan tidak menggunakan Allocation sumber.';
+      raise exception 'Transaksi pemasukan tidak menggunakan pos alokasi sumber.';
     end if;
 
     if v_source_pocket.has_allocation then
       if p_destination_splits is null
          or jsonb_typeof(p_destination_splits) <> 'array'
          or jsonb_array_length(p_destination_splits) = 0 then
-        raise exception 'Pocket "%" menggunakan Allocation. Pilih Allocation tujuan pemasukan.', v_source_pocket.name;
+        raise exception 'Kantong "%" menggunakan Alokasi. Pilih pos alokasi tujuan pemasukan.', v_source_pocket.name;
       end if;
 
       if (
         select count(*) <> count(distinct (item ->> 'allocation_id')::uuid)
         from jsonb_array_elements(p_destination_splits) as item
       ) then
-        raise exception 'Pos Allocation tujuan tidak boleh dipilih ganda.';
+        raise exception 'Pos alokasi tujuan tidak boleh dipilih ganda.';
       end if;
 
       select coalesce(sum((item ->> 'amount')::numeric(14,2)), 0)
@@ -1218,7 +1411,7 @@ begin
       from jsonb_array_elements(p_destination_splits) as item;
 
       if v_split_total <> p_amount then
-        raise exception 'Total pembagian Allocation (Rp%) harus sama dengan nominal pemasukan (Rp%).',
+        raise exception 'Total pembagian alokasi (Rp%) harus sama dengan nominal pemasukan (Rp%).',
           v_split_total, p_amount;
       end if;
 
@@ -1238,7 +1431,7 @@ begin
         v_split_amount := coalesce((v_item ->> 'amount')::numeric(14,2), 0);
 
         if v_split_amount <= 0 then
-          raise exception 'Nominal pembagian Allocation harus lebih besar dari Rp0.';
+          raise exception 'Nominal pembagian alokasi harus lebih besar dari Rp0.';
         end if;
 
         select *
@@ -1249,7 +1442,7 @@ begin
           and user_id = v_user_id;
 
         if not found then
-          raise exception 'Allocation tujuan tidak ditemukan pada Pocket "%".', v_source_pocket.name;
+          raise exception 'Pos alokasi tujuan tidak ditemukan pada Kantong "%".', v_source_pocket.name;
         end if;
 
         select *
@@ -1260,7 +1453,7 @@ begin
           and status = 'active';
 
         if found then
-          raise exception 'Allocation "%" terikat pada Goal aktif "%". Gunakan menu Tambah Dana Goal untuk menabung ke Goal.',
+          raise exception 'Pos alokasi "%" terikat pada Target Tabungan aktif "%". Gunakan menu Tambah Dana Target untuk menabung.',
             v_alloc.name, v_active_goal.name;
         end if;
 
@@ -1270,17 +1463,17 @@ begin
           and user_id = v_user_id;
 
         insert into public.transaction_allocation_splits (
-          user_id, transaction_id, allocation_id, pocket_id, direction, amount
+          user_id, transaction_id, allocation_id, allocation_name, pocket_id, direction, amount
         )
         values (
-          v_user_id, v_tx_id, v_alloc_id, p_pocket_id, 'destination', v_split_amount
+          v_user_id, v_tx_id, v_alloc_id, v_alloc.name, p_pocket_id, 'destination', v_split_amount
         );
       end loop;
     else
       if p_destination_splits is not null
          and jsonb_typeof(p_destination_splits) <> 'null'
          and (jsonb_typeof(p_destination_splits) <> 'array' or jsonb_array_length(p_destination_splits) > 0) then
-        raise exception 'Pocket "%" tidak menggunakan Allocation.', v_source_pocket.name;
+        raise exception 'Kantong "%" tidak menggunakan Alokasi.', v_source_pocket.name;
       end if;
     end if;
 
@@ -1295,11 +1488,11 @@ begin
        and p_destination_splits is not null
        and jsonb_typeof(p_destination_splits) <> 'null'
        and (jsonb_typeof(p_destination_splits) <> 'array' or jsonb_array_length(p_destination_splits) > 0) then
-      raise exception 'Transaksi pengeluaran tidak menggunakan Allocation tujuan.';
+      raise exception 'Transaksi pengeluaran tidak menggunakan pos alokasi tujuan.';
     end if;
 
     if v_source_pocket.current_balance < p_amount then
-      raise exception 'Saldo Pocket "%" tidak mencukupi (tersedia Rp%).',
+      raise exception 'Saldo Kantong "%" tidak mencukupi (tersedia Rp%).',
         v_source_pocket.name, v_source_pocket.current_balance;
     end if;
 
@@ -1307,14 +1500,14 @@ begin
       if p_source_splits is null
          or jsonb_typeof(p_source_splits) <> 'array'
          or jsonb_array_length(p_source_splits) = 0 then
-        raise exception 'Pocket "%" menggunakan Allocation. Pilih Allocation sumber.', v_source_pocket.name;
+        raise exception 'Kantong "%" menggunakan Alokasi. Pilih pos alokasi sumber.', v_source_pocket.name;
       end if;
 
       if (
         select count(*) <> count(distinct (item ->> 'allocation_id')::uuid)
         from jsonb_array_elements(p_source_splits) as item
       ) then
-        raise exception 'Pos Allocation sumber tidak boleh dipilih ganda.';
+        raise exception 'Pos alokasi sumber tidak boleh dipilih ganda.';
       end if;
 
       select coalesce(sum((item ->> 'amount')::numeric(14,2)), 0)
@@ -1322,7 +1515,7 @@ begin
       from jsonb_array_elements(p_source_splits) as item;
 
       if v_split_total <> p_amount then
-        raise exception 'Total pembagian Allocation sumber (Rp%) harus sama dengan nominal transaksi (Rp%).',
+        raise exception 'Total pembagian alokasi sumber (Rp%) harus sama dengan nominal transaksi (Rp%).',
           v_split_total, p_amount;
       end if;
 
@@ -1342,7 +1535,7 @@ begin
         v_split_amount := coalesce((v_item ->> 'amount')::numeric(14,2), 0);
 
         if v_split_amount <= 0 then
-          raise exception 'Nominal pembagian Allocation harus lebih besar dari Rp0.';
+          raise exception 'Nominal pembagian alokasi harus lebih besar dari Rp0.';
         end if;
 
         select *
@@ -1353,7 +1546,7 @@ begin
           and user_id = v_user_id;
 
         if not found then
-          raise exception 'Allocation sumber tidak ditemukan pada Pocket "%".', v_source_pocket.name;
+          raise exception 'Pos alokasi sumber tidak ditemukan pada Kantong "%".', v_source_pocket.name;
         end if;
 
         select *
@@ -1364,12 +1557,12 @@ begin
           and status = 'active';
 
         if found then
-          raise exception 'Allocation "%" sedang mengunci dana Goal aktif "%". Selesaikan atau batalkan Goal terlebih dahulu jika ingin memakai dananya.',
+          raise exception 'Pos alokasi "%" sedang mengunci dana Target Tabungan aktif "%". Selesaikan atau batalkan Target terlebih dahulu.',
             v_alloc.name, v_active_goal.name;
         end if;
 
         if v_alloc.balance < v_split_amount then
-          raise exception 'Saldo Allocation "%" tidak mencukupi (tersedia Rp%).',
+          raise exception 'Saldo pos alokasi "%" tidak mencukupi (tersedia Rp%).',
             v_alloc.name, v_alloc.balance;
         end if;
 
@@ -1379,17 +1572,17 @@ begin
           and user_id = v_user_id;
 
         insert into public.transaction_allocation_splits (
-          user_id, transaction_id, allocation_id, pocket_id, direction, amount
+          user_id, transaction_id, allocation_id, allocation_name, pocket_id, direction, amount
         )
         values (
-          v_user_id, v_tx_id, v_alloc_id, p_pocket_id, 'source', v_split_amount
+          v_user_id, v_tx_id, v_alloc_id, v_alloc.name, p_pocket_id, 'source', v_split_amount
         );
       end loop;
     else
       if p_source_splits is not null
          and jsonb_typeof(p_source_splits) <> 'null'
          and (jsonb_typeof(p_source_splits) <> 'array' or jsonb_array_length(p_source_splits) > 0) then
-        raise exception 'Pocket "%" tidak menggunakan Allocation.', v_source_pocket.name;
+        raise exception 'Kantong "%" tidak menggunakan Alokasi.', v_source_pocket.name;
       end if;
     end if;
 
@@ -1404,14 +1597,14 @@ begin
         if p_destination_splits is null
            or jsonb_typeof(p_destination_splits) <> 'array'
            or jsonb_array_length(p_destination_splits) = 0 then
-          raise exception 'Pocket tujuan "%" menggunakan Allocation. Pilih Allocation tujuan.', v_dest_pocket.name;
+          raise exception 'Kantong tujuan "%" menggunakan Alokasi. Pilih pos alokasi tujuan.', v_dest_pocket.name;
         end if;
 
         if (
           select count(*) <> count(distinct (item ->> 'allocation_id')::uuid)
           from jsonb_array_elements(p_destination_splits) as item
         ) then
-          raise exception 'Pos Allocation tujuan tidak boleh dipilih ganda.';
+          raise exception 'Pos alokasi tujuan tidak boleh dipilih ganda.';
         end if;
 
         select coalesce(sum((item ->> 'amount')::numeric(14,2)), 0)
@@ -1419,7 +1612,7 @@ begin
         from jsonb_array_elements(p_destination_splits) as item;
 
         if v_split_total <> p_amount then
-          raise exception 'Total pembagian Allocation tujuan (Rp%) harus sama dengan nominal transfer (Rp%).',
+          raise exception 'Total pembagian alokasi tujuan (Rp%) harus sama dengan nominal transfer (Rp%).',
             v_split_total, p_amount;
         end if;
 
@@ -1439,7 +1632,7 @@ begin
           v_split_amount := coalesce((v_item ->> 'amount')::numeric(14,2), 0);
 
           if v_split_amount <= 0 then
-            raise exception 'Nominal pembagian Allocation harus lebih besar dari Rp0.';
+            raise exception 'Nominal pembagian alokasi harus lebih besar dari Rp0.';
           end if;
 
           select *
@@ -1450,7 +1643,7 @@ begin
             and user_id = v_user_id;
 
           if not found then
-            raise exception 'Allocation tujuan tidak ditemukan pada Pocket "%".', v_dest_pocket.name;
+            raise exception 'Pos alokasi tujuan tidak ditemukan pada Kantong "%".', v_dest_pocket.name;
           end if;
 
           select *
@@ -1461,7 +1654,7 @@ begin
             and status = 'active';
 
           if found then
-            raise exception 'Allocation "%" terikat pada Goal aktif "%". Gunakan menu Tambah Dana Goal untuk menambah tabungan Goal.',
+            raise exception 'Pos alokasi "%" terikat pada Target Tabungan aktif "%". Gunakan menu Tambah Dana Target untuk menabung.',
               v_alloc.name, v_active_goal.name;
           end if;
 
@@ -1471,17 +1664,17 @@ begin
             and user_id = v_user_id;
 
           insert into public.transaction_allocation_splits (
-            user_id, transaction_id, allocation_id, pocket_id, direction, amount
+            user_id, transaction_id, allocation_id, allocation_name, pocket_id, direction, amount
           )
           values (
-            v_user_id, v_tx_id, v_alloc_id, p_to_pocket_id, 'destination', v_split_amount
+            v_user_id, v_tx_id, v_alloc_id, v_alloc.name, p_to_pocket_id, 'destination', v_split_amount
           );
         end loop;
       else
         if p_destination_splits is not null
            and jsonb_typeof(p_destination_splits) <> 'null'
            and (jsonb_typeof(p_destination_splits) <> 'array' or jsonb_array_length(p_destination_splits) > 0) then
-          raise exception 'Pocket tujuan "%" tidak menggunakan Allocation.', v_dest_pocket.name;
+          raise exception 'Kantong tujuan "%" tidak menggunakan Alokasi.', v_dest_pocket.name;
         end if;
       end if;
 
@@ -1500,13 +1693,13 @@ begin
 end;
 $function$;
 
--- 5.7 Delete Transaction (Rollback Balances & Splits Atomically)
-create or replace function public.delete_transaction(p_transaction_id uuid)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $function$
+-- 5.8 Delete Transaction (Rollback Balances & Splits safely)
+CREATE OR REPLACE FUNCTION public.delete_transaction(p_transaction_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 declare
   v_user_id uuid;
   v_tx public.transactions%rowtype;
@@ -1547,6 +1740,7 @@ begin
       from public.transaction_allocation_splits
       where transaction_id = p_transaction_id
         and user_id = v_user_id
+        and allocation_id is not null
     )
   order by id
   for update;
@@ -1559,7 +1753,7 @@ begin
 
   if v_tx.type = 'income' then
     if v_source_pocket.current_balance < v_tx.amount then
-      raise exception 'Transaksi pemasukan tidak dapat dihapus karena sebagian dananya sudah terpakai (saldo Pocket akan negatif).';
+      raise exception 'Transaksi pemasukan tidak dapat dihapus karena sebagian dananya sudah terpakai (saldo Kantong akan negatif).';
     end if;
 
     for v_split in
@@ -1568,6 +1762,15 @@ begin
         and user_id = v_user_id
         and direction = 'destination'
     loop
+      if not v_source_pocket.has_allocation then
+        continue;
+      end if;
+
+      if v_split.allocation_id is null then
+        raise exception 'Pos alokasi "%" pada transaksi ini sudah dihapus. Sesuaikan saldo melalui Kelola Alokasi atau buat transaksi penyesuaian baru.',
+          coalesce(v_split.allocation_name, 'Alokasi lama');
+      end if;
+
       select * into v_alloc
       from public.allocations
       where id = v_split.allocation_id and user_id = v_user_id;
@@ -1577,11 +1780,11 @@ begin
       where allocation_id = v_alloc.id and user_id = v_user_id and status = 'active';
 
       if found then
-        raise exception 'Allocation "%" sedang terikat pada Goal aktif "%".', v_alloc.name, v_active_goal.name;
+        raise exception 'Pos alokasi "%" sedang terikat pada Target Tabungan aktif "%".', v_alloc.name, v_active_goal.name;
       end if;
 
       if v_alloc.balance < v_split.amount then
-        raise exception 'Saldo Allocation "%" sudah terpakai sehingga pemasukan ini tidak dapat dihapus.', v_alloc.name;
+        raise exception 'Saldo pos alokasi "%" sudah terpakai sehingga pemasukan ini tidak dapat dihapus.', v_alloc.name;
       end if;
 
       update public.allocations
@@ -1600,6 +1803,15 @@ begin
         and user_id = v_user_id
         and direction = 'source'
     loop
+      if not v_source_pocket.has_allocation then
+        continue;
+      end if;
+
+      if v_split.allocation_id is null then
+        raise exception 'Pos alokasi "%" pada transaksi ini sudah dihapus. Sesuaikan saldo melalui Kelola Alokasi atau buat transaksi penyesuaian baru.',
+          coalesce(v_split.allocation_name, 'Alokasi lama');
+      end if;
+
       select * into v_alloc
       from public.allocations
       where id = v_split.allocation_id and user_id = v_user_id;
@@ -1609,7 +1821,7 @@ begin
       where allocation_id = v_alloc.id and user_id = v_user_id and status = 'active';
 
       if found then
-        raise exception 'Allocation "%" sedang terikat pada Goal aktif "%".', v_alloc.name, v_active_goal.name;
+        raise exception 'Pos alokasi "%" sedang terikat pada Target Tabungan aktif "%".', v_alloc.name, v_active_goal.name;
       end if;
 
       update public.allocations
@@ -1629,7 +1841,7 @@ begin
       and user_id = v_user_id;
 
     if v_dest_pocket.current_balance < v_tx.amount then
-      raise exception 'Transfer tidak dapat dihapus karena saldo Pocket tujuan "%" sudah terpakai.', v_dest_pocket.name;
+      raise exception 'Transfer tidak dapat dihapus karena saldo Kantong tujuan "%" sudah terpakai.', v_dest_pocket.name;
     end if;
 
     for v_split in
@@ -1638,6 +1850,15 @@ begin
         and user_id = v_user_id
         and direction = 'destination'
     loop
+      if not v_dest_pocket.has_allocation then
+        continue;
+      end if;
+
+      if v_split.allocation_id is null then
+        raise exception 'Pos alokasi "%" pada transaksi ini sudah dihapus. Sesuaikan saldo melalui Kelola Alokasi atau buat transaksi penyesuaian baru.',
+          coalesce(v_split.allocation_name, 'Alokasi lama');
+      end if;
+
       select * into v_alloc
       from public.allocations
       where id = v_split.allocation_id and user_id = v_user_id;
@@ -1647,11 +1868,11 @@ begin
       where allocation_id = v_alloc.id and user_id = v_user_id and status = 'active';
 
       if found then
-        raise exception 'Allocation "%" sedang terikat pada Goal aktif "%".', v_alloc.name, v_active_goal.name;
+        raise exception 'Pos alokasi "%" sedang terikat pada Target Tabungan aktif "%".', v_alloc.name, v_active_goal.name;
       end if;
 
       if v_alloc.balance < v_split.amount then
-        raise exception 'Saldo Allocation tujuan "%" sudah terpakai sehingga transfer tidak dapat dihapus.', v_alloc.name;
+        raise exception 'Saldo pos alokasi tujuan "%" sudah terpakai sehingga transfer tidak dapat dihapus.', v_alloc.name;
       end if;
 
       update public.allocations
@@ -1665,6 +1886,15 @@ begin
         and user_id = v_user_id
         and direction = 'source'
     loop
+      if not v_source_pocket.has_allocation then
+        continue;
+      end if;
+
+      if v_split.allocation_id is null then
+        raise exception 'Pos alokasi "%" pada transaksi ini sudah dihapus. Sesuaikan saldo melalui Kelola Alokasi atau buat transaksi penyesuaian baru.',
+          coalesce(v_split.allocation_name, 'Alokasi lama');
+      end if;
+
       select * into v_alloc
       from public.allocations
       where id = v_split.allocation_id and user_id = v_user_id;
@@ -1674,7 +1904,7 @@ begin
       where allocation_id = v_alloc.id and user_id = v_user_id and status = 'active';
 
       if found then
-        raise exception 'Allocation "%" sedang terikat pada Goal aktif "%".', v_alloc.name, v_active_goal.name;
+        raise exception 'Pos alokasi "%" sedang terikat pada Target Tabungan aktif "%".', v_alloc.name, v_active_goal.name;
       end if;
 
       update public.allocations
@@ -1702,25 +1932,13 @@ begin
 end;
 $function$;
 
--- 5.8 Update Transaction (Atomic Rollback Old + Apply New)
-create or replace function public.update_transaction(
-  p_transaction_id uuid,
-  p_type text,
-  p_amount numeric,
-  p_title text,
-  p_pocket_id uuid,
-  p_transaction_date date default current_date,
-  p_category_id uuid default null,
-  p_to_pocket_id uuid default null,
-  p_notes text default null,
-  p_source_splits jsonb default null,
-  p_destination_splits jsonb default null
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $function$
+-- 5.9 Update Transaction (Atomic Rollback Old + Apply New safely)
+CREATE OR REPLACE FUNCTION public.update_transaction(p_transaction_id uuid, p_type text, p_amount numeric, p_title text, p_pocket_id uuid, p_transaction_date date DEFAULT CURRENT_DATE, p_category_id uuid DEFAULT NULL::uuid, p_to_pocket_id uuid DEFAULT NULL::uuid, p_notes text DEFAULT NULL::text, p_source_splits jsonb DEFAULT NULL::jsonb, p_destination_splits jsonb DEFAULT NULL::jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 declare
   v_user_id uuid;
   v_old_tx public.transactions%rowtype;
@@ -1768,7 +1986,7 @@ begin
   end if;
 
   if p_pocket_id is null then
-    raise exception 'Pocket wajib dipilih.';
+    raise exception 'Kantong wajib dipilih.';
   end if;
 
   if p_type in ('income', 'expense') then
@@ -1776,7 +1994,7 @@ begin
       raise exception 'Kategori wajib dipilih untuk pemasukan dan pengeluaran.';
     end if;
     if p_to_pocket_id is not null then
-      raise exception 'Pocket tujuan hanya berlaku untuk transaksi transfer.';
+      raise exception 'Kantong tujuan hanya berlaku untuk transaksi transfer.';
     end if;
 
     select * into v_category
@@ -1794,11 +2012,10 @@ begin
       raise exception 'Transaksi transfer tidak menggunakan kategori.';
     end if;
     if p_to_pocket_id is null or p_to_pocket_id = p_pocket_id then
-      raise exception 'Pocket sumber dan Pocket tujuan transfer harus berbeda.';
+      raise exception 'Kantong sumber dan Kantong tujuan transfer harus berbeda.';
     end if;
   end if;
 
-  -- Kunci seluruh Pocket lama & baru secara deterministik
   perform 1
   from public.pockets
   where user_id = v_user_id
@@ -1815,6 +2032,7 @@ begin
       from public.transaction_allocation_splits
       where transaction_id = p_transaction_id
         and user_id = v_user_id
+        and allocation_id is not null
     )
   order by id
   for update;
@@ -1832,13 +2050,21 @@ begin
       select * from public.transaction_allocation_splits
       where transaction_id = p_transaction_id and user_id = v_user_id and direction = 'destination'
     loop
+      if not v_old_src_pocket.has_allocation then
+        continue;
+      end if;
+      if v_split.allocation_id is null then
+        raise exception 'Pos alokasi "%" pada transaksi ini sudah dihapus. Sesuaikan saldo melalui Kelola Alokasi atau buat transaksi penyesuaian baru.',
+          coalesce(v_split.allocation_name, 'Alokasi lama');
+      end if;
+
       select * into v_alloc from public.allocations where id = v_split.allocation_id and user_id = v_user_id;
       select * into v_active_goal from public.goals where allocation_id = v_alloc.id and user_id = v_user_id and status = 'active';
       if found then
-        raise exception 'Allocation "%" sedang terikat pada Goal aktif "%".', v_alloc.name, v_active_goal.name;
+        raise exception 'Pos alokasi "%" sedang terikat pada Target Tabungan aktif "%".', v_alloc.name, v_active_goal.name;
       end if;
       if v_alloc.balance < v_split.amount then
-        raise exception 'Saldo Allocation "%" dari pemasukan lama sudah terpakai.', v_alloc.name;
+        raise exception 'Saldo pos alokasi "%" dari pemasukan lama sudah terpakai.', v_alloc.name;
       end if;
 
       update public.allocations set balance = balance - v_split.amount where id = v_alloc.id and user_id = v_user_id;
@@ -1851,10 +2077,18 @@ begin
       select * from public.transaction_allocation_splits
       where transaction_id = p_transaction_id and user_id = v_user_id and direction = 'source'
     loop
+      if not v_old_src_pocket.has_allocation then
+        continue;
+      end if;
+      if v_split.allocation_id is null then
+        raise exception 'Pos alokasi "%" pada transaksi ini sudah dihapus. Sesuaikan saldo melalui Kelola Alokasi atau buat transaksi penyesuaian baru.',
+          coalesce(v_split.allocation_name, 'Alokasi lama');
+      end if;
+
       select * into v_alloc from public.allocations where id = v_split.allocation_id and user_id = v_user_id;
       select * into v_active_goal from public.goals where allocation_id = v_alloc.id and user_id = v_user_id and status = 'active';
       if found then
-        raise exception 'Allocation "%" sedang terikat pada Goal aktif "%".', v_alloc.name, v_active_goal.name;
+        raise exception 'Pos alokasi "%" sedang terikat pada Target Tabungan aktif "%".', v_alloc.name, v_active_goal.name;
       end if;
 
       update public.allocations set balance = balance + v_split.amount where id = v_alloc.id and user_id = v_user_id;
@@ -1868,20 +2102,28 @@ begin
     where id = v_old_tx.to_pocket_id and user_id = v_user_id;
 
     if v_old_dst_pocket.current_balance < v_old_tx.amount then
-      raise exception 'Transfer lama tidak dapat diubah karena saldo Pocket tujuan "%" sudah terpakai.', v_old_dst_pocket.name;
+      raise exception 'Transfer lama tidak dapat diubah karena saldo Kantong tujuan "%" sudah terpakai.', v_old_dst_pocket.name;
     end if;
 
     for v_split in
       select * from public.transaction_allocation_splits
       where transaction_id = p_transaction_id and user_id = v_user_id and direction = 'destination'
     loop
+      if not v_old_dst_pocket.has_allocation then
+        continue;
+      end if;
+      if v_split.allocation_id is null then
+        raise exception 'Pos alokasi "%" pada transaksi ini sudah dihapus. Sesuaikan saldo melalui Kelola Alokasi atau buat transaksi penyesuaian baru.',
+          coalesce(v_split.allocation_name, 'Alokasi lama');
+      end if;
+
       select * into v_alloc from public.allocations where id = v_split.allocation_id and user_id = v_user_id;
       select * into v_active_goal from public.goals where allocation_id = v_alloc.id and user_id = v_user_id and status = 'active';
       if found then
-        raise exception 'Allocation "%" sedang terikat pada Goal aktif "%".', v_alloc.name, v_active_goal.name;
+        raise exception 'Pos alokasi "%" sedang terikat pada Target Tabungan aktif "%".', v_alloc.name, v_active_goal.name;
       end if;
       if v_alloc.balance < v_split.amount then
-        raise exception 'Saldo Allocation tujuan "%" sudah terpakai.', v_alloc.name;
+        raise exception 'Saldo pos alokasi tujuan "%" sudah terpakai.', v_alloc.name;
       end if;
 
       update public.allocations set balance = balance - v_split.amount where id = v_alloc.id and user_id = v_user_id;
@@ -1891,10 +2133,18 @@ begin
       select * from public.transaction_allocation_splits
       where transaction_id = p_transaction_id and user_id = v_user_id and direction = 'source'
     loop
+      if not v_old_src_pocket.has_allocation then
+        continue;
+      end if;
+      if v_split.allocation_id is null then
+        raise exception 'Pos alokasi "%" pada transaksi ini sudah dihapus. Sesuaikan saldo melalui Kelola Alokasi atau buat transaksi penyesuaian baru.',
+          coalesce(v_split.allocation_name, 'Alokasi lama');
+      end if;
+
       select * into v_alloc from public.allocations where id = v_split.allocation_id and user_id = v_user_id;
       select * into v_active_goal from public.goals where allocation_id = v_alloc.id and user_id = v_user_id and status = 'active';
       if found then
-        raise exception 'Allocation "%" sedang terikat pada Goal aktif "%".', v_alloc.name, v_active_goal.name;
+        raise exception 'Pos alokasi "%" sedang terikat pada Target Tabungan aktif "%".', v_alloc.name, v_active_goal.name;
       end if;
 
       update public.allocations set balance = balance + v_split.amount where id = v_alloc.id and user_id = v_user_id;
@@ -1914,7 +2164,7 @@ begin
   where id = p_pocket_id and user_id = v_user_id and is_active = true;
 
   if not found then
-    raise exception 'Pocket baru tidak ditemukan atau sudah tidak aktif.';
+    raise exception 'Kantong baru tidak ditemukan atau sudah tidak aktif.';
   end if;
 
   if p_type = 'transfer' then
@@ -1923,7 +2173,7 @@ begin
     where id = p_to_pocket_id and user_id = v_user_id and is_active = true;
 
     if not found then
-      raise exception 'Pocket tujuan baru tidak ditemukan atau sudah tidak aktif.';
+      raise exception 'Kantong tujuan baru tidak ditemukan atau sudah tidak aktif.';
     end if;
   end if;
 
@@ -1943,21 +2193,21 @@ begin
     if p_source_splits is not null
        and jsonb_typeof(p_source_splits) <> 'null'
        and (jsonb_typeof(p_source_splits) <> 'array' or jsonb_array_length(p_source_splits) > 0) then
-      raise exception 'Transaksi pemasukan tidak menggunakan Allocation sumber.';
+      raise exception 'Transaksi pemasukan tidak menggunakan pos alokasi sumber.';
     end if;
 
     if v_new_src_pocket.has_allocation then
       if p_destination_splits is null
          or jsonb_typeof(p_destination_splits) <> 'array'
          or jsonb_array_length(p_destination_splits) = 0 then
-        raise exception 'Pocket "%" menggunakan Allocation. Pilih Allocation tujuan pemasukan.', v_new_src_pocket.name;
+        raise exception 'Kantong "%" menggunakan Alokasi. Pilih pos alokasi tujuan pemasukan.', v_new_src_pocket.name;
       end if;
 
       if (
         select count(*) <> count(distinct (item ->> 'allocation_id')::uuid)
         from jsonb_array_elements(p_destination_splits) as item
       ) then
-        raise exception 'Pos Allocation tujuan tidak boleh dipilih ganda.';
+        raise exception 'Pos alokasi tujuan tidak boleh dipilih ganda.';
       end if;
 
       select coalesce(sum((item ->> 'amount')::numeric(14,2)), 0)
@@ -1965,7 +2215,7 @@ begin
       from jsonb_array_elements(p_destination_splits) as item;
 
       if v_split_total <> p_amount then
-        raise exception 'Total pembagian Allocation (Rp%) harus sama dengan nominal pemasukan (Rp%).',
+        raise exception 'Total pembagian alokasi (Rp%) harus sama dengan nominal pemasukan (Rp%).',
           v_split_total, p_amount;
       end if;
 
@@ -1985,37 +2235,37 @@ begin
         v_split_amount := coalesce((v_item ->> 'amount')::numeric(14,2), 0);
 
         if v_split_amount <= 0 then
-          raise exception 'Nominal pembagian Allocation harus lebih besar dari Rp0.';
+          raise exception 'Nominal pembagian alokasi harus lebih besar dari Rp0.';
         end if;
 
         select * into v_alloc from public.allocations
         where id = v_alloc_id and pocket_id = p_pocket_id and user_id = v_user_id;
 
         if not found then
-          raise exception 'Allocation tujuan tidak ditemukan pada Pocket "%".', v_new_src_pocket.name;
+          raise exception 'Pos alokasi tujuan tidak ditemukan pada Kantong "%".', v_new_src_pocket.name;
         end if;
 
         select * into v_active_goal from public.goals
         where allocation_id = v_alloc_id and user_id = v_user_id and status = 'active';
 
         if found then
-          raise exception 'Allocation "%" terikat pada Goal aktif "%".', v_alloc.name, v_active_goal.name;
+          raise exception 'Pos alokasi "%" terikat pada Target Tabungan aktif "%".', v_alloc.name, v_active_goal.name;
         end if;
 
         update public.allocations set balance = balance + v_split_amount where id = v_alloc_id and user_id = v_user_id;
 
         insert into public.transaction_allocation_splits (
-          user_id, transaction_id, allocation_id, pocket_id, direction, amount
+          user_id, transaction_id, allocation_id, allocation_name, pocket_id, direction, amount
         )
         values (
-          v_user_id, p_transaction_id, v_alloc_id, p_pocket_id, 'destination', v_split_amount
+          v_user_id, p_transaction_id, v_alloc_id, v_alloc.name, p_pocket_id, 'destination', v_split_amount
         );
       end loop;
     else
       if p_destination_splits is not null
          and jsonb_typeof(p_destination_splits) <> 'null'
          and (jsonb_typeof(p_destination_splits) <> 'array' or jsonb_array_length(p_destination_splits) > 0) then
-        raise exception 'Pocket "%" tidak menggunakan Allocation.', v_new_src_pocket.name;
+        raise exception 'Kantong "%" tidak menggunakan Alokasi.', v_new_src_pocket.name;
       end if;
     end if;
 
@@ -2026,11 +2276,11 @@ begin
        and p_destination_splits is not null
        and jsonb_typeof(p_destination_splits) <> 'null'
        and (jsonb_typeof(p_destination_splits) <> 'array' or jsonb_array_length(p_destination_splits) > 0) then
-      raise exception 'Transaksi pengeluaran tidak menggunakan Allocation tujuan.';
+      raise exception 'Transaksi pengeluaran tidak menggunakan pos alokasi tujuan.';
     end if;
 
     if v_new_src_pocket.current_balance < p_amount then
-      raise exception 'Saldo Pocket "%" tidak mencukupi (tersedia Rp%).',
+      raise exception 'Saldo Kantong "%" tidak mencukupi (tersedia Rp%).',
         v_new_src_pocket.name, v_new_src_pocket.current_balance;
     end if;
 
@@ -2038,14 +2288,14 @@ begin
       if p_source_splits is null
          or jsonb_typeof(p_source_splits) <> 'array'
          or jsonb_array_length(p_source_splits) = 0 then
-        raise exception 'Pocket "%" menggunakan Allocation. Pilih Allocation sumber.', v_new_src_pocket.name;
+        raise exception 'Kantong "%" menggunakan Alokasi. Pilih pos alokasi sumber.', v_new_src_pocket.name;
       end if;
 
       if (
         select count(*) <> count(distinct (item ->> 'allocation_id')::uuid)
         from jsonb_array_elements(p_source_splits) as item
       ) then
-        raise exception 'Pos Allocation sumber tidak boleh dipilih ganda.';
+        raise exception 'Pos alokasi sumber tidak boleh dipilih ganda.';
       end if;
 
       select coalesce(sum((item ->> 'amount')::numeric(14,2)), 0)
@@ -2053,7 +2303,7 @@ begin
       from jsonb_array_elements(p_source_splits) as item;
 
       if v_split_total <> p_amount then
-        raise exception 'Total pembagian Allocation sumber (Rp%) harus sama dengan nominal transaksi (Rp%).',
+        raise exception 'Total pembagian alokasi sumber (Rp%) harus sama dengan nominal transaksi (Rp%).',
           v_split_total, p_amount;
       end if;
 
@@ -2073,41 +2323,41 @@ begin
         v_split_amount := coalesce((v_item ->> 'amount')::numeric(14,2), 0);
 
         if v_split_amount <= 0 then
-          raise exception 'Nominal pembagian Allocation harus lebih besar dari Rp0.';
+          raise exception 'Nominal pembagian alokasi harus lebih besar dari Rp0.';
         end if;
 
         select * into v_alloc from public.allocations
         where id = v_alloc_id and pocket_id = p_pocket_id and user_id = v_user_id;
 
         if not found then
-          raise exception 'Allocation sumber tidak ditemukan pada Pocket "%".', v_new_src_pocket.name;
+          raise exception 'Pos alokasi sumber tidak ditemukan pada Kantong "%".', v_new_src_pocket.name;
         end if;
 
         select * into v_active_goal from public.goals
         where allocation_id = v_alloc_id and user_id = v_user_id and status = 'active';
 
         if found then
-          raise exception 'Allocation "%" sedang mengunci dana Goal aktif "%".', v_alloc.name, v_active_goal.name;
+          raise exception 'Pos alokasi "%" sedang mengunci dana Target Tabungan aktif "%".', v_alloc.name, v_active_goal.name;
         end if;
 
         if v_alloc.balance < v_split_amount then
-          raise exception 'Saldo Allocation "%" tidak mencukupi (tersedia Rp%).', v_alloc.name, v_alloc.balance;
+          raise exception 'Saldo pos alokasi "%" tidak mencukupi (tersedia Rp%).', v_alloc.name, v_alloc.balance;
         end if;
 
         update public.allocations set balance = balance - v_split_amount where id = v_alloc_id and user_id = v_user_id;
 
         insert into public.transaction_allocation_splits (
-          user_id, transaction_id, allocation_id, pocket_id, direction, amount
+          user_id, transaction_id, allocation_id, allocation_name, pocket_id, direction, amount
         )
         values (
-          v_user_id, p_transaction_id, v_alloc_id, p_pocket_id, 'source', v_split_amount
+          v_user_id, p_transaction_id, v_alloc_id, v_alloc.name, p_pocket_id, 'source', v_split_amount
         );
       end loop;
     else
       if p_source_splits is not null
          and jsonb_typeof(p_source_splits) <> 'null'
          and (jsonb_typeof(p_source_splits) <> 'array' or jsonb_array_length(p_source_splits) > 0) then
-        raise exception 'Pocket "%" tidak menggunakan Allocation.', v_new_src_pocket.name;
+        raise exception 'Kantong "%" tidak menggunakan Alokasi.', v_new_src_pocket.name;
       end if;
     end if;
 
@@ -2118,14 +2368,14 @@ begin
         if p_destination_splits is null
            or jsonb_typeof(p_destination_splits) <> 'array'
            or jsonb_array_length(p_destination_splits) = 0 then
-          raise exception 'Pocket tujuan "%" menggunakan Allocation. Pilih Allocation tujuan.', v_new_dst_pocket.name;
+          raise exception 'Kantong tujuan "%" menggunakan Alokasi. Pilih pos alokasi tujuan.', v_new_dst_pocket.name;
         end if;
 
         if (
           select count(*) <> count(distinct (item ->> 'allocation_id')::uuid)
           from jsonb_array_elements(p_destination_splits) as item
         ) then
-          raise exception 'Pos Allocation tujuan tidak boleh dipilih ganda.';
+          raise exception 'Pos alokasi tujuan tidak boleh dipilih ganda.';
         end if;
 
         select coalesce(sum((item ->> 'amount')::numeric(14,2)), 0)
@@ -2133,7 +2383,7 @@ begin
         from jsonb_array_elements(p_destination_splits) as item;
 
         if v_split_total <> p_amount then
-          raise exception 'Total pembagian Allocation tujuan (Rp%) harus sama dengan nominal transfer (Rp%).',
+          raise exception 'Total pembagian alokasi tujuan (Rp%) harus sama dengan nominal transfer (Rp%).',
             v_split_total, p_amount;
         end if;
 
@@ -2153,37 +2403,37 @@ begin
           v_split_amount := coalesce((v_item ->> 'amount')::numeric(14,2), 0);
 
           if v_split_amount <= 0 then
-            raise exception 'Nominal pembagian Allocation harus lebih besar dari Rp0.';
+            raise exception 'Nominal pembagian alokasi harus lebih besar dari Rp0.';
           end if;
 
           select * into v_alloc from public.allocations
           where id = v_alloc_id and pocket_id = p_to_pocket_id and user_id = v_user_id;
 
           if not found then
-            raise exception 'Allocation tujuan tidak ditemukan pada Pocket "%".', v_new_dst_pocket.name;
+            raise exception 'Pos alokasi tujuan tidak ditemukan pada Kantong "%".', v_new_dst_pocket.name;
           end if;
 
           select * into v_active_goal from public.goals
           where allocation_id = v_alloc_id and user_id = v_user_id and status = 'active';
 
           if found then
-            raise exception 'Allocation "%" terikat pada Goal aktif "%".', v_alloc.name, v_active_goal.name;
+            raise exception 'Pos alokasi "%" terikat pada Target Tabungan aktif "%".', v_alloc.name, v_active_goal.name;
           end if;
 
           update public.allocations set balance = balance + v_split_amount where id = v_alloc_id and user_id = v_user_id;
 
           insert into public.transaction_allocation_splits (
-            user_id, transaction_id, allocation_id, pocket_id, direction, amount
+            user_id, transaction_id, allocation_id, allocation_name, pocket_id, direction, amount
           )
           values (
-            v_user_id, p_transaction_id, v_alloc_id, p_to_pocket_id, 'destination', v_split_amount
+            v_user_id, p_transaction_id, v_alloc_id, v_alloc.name, p_to_pocket_id, 'destination', v_split_amount
           );
         end loop;
       else
         if p_destination_splits is not null
            and jsonb_typeof(p_destination_splits) <> 'null'
            and (jsonb_typeof(p_destination_splits) <> 'array' or jsonb_array_length(p_destination_splits) > 0) then
-          raise exception 'Pocket tujuan "%" tidak menggunakan Allocation.', v_new_dst_pocket.name;
+          raise exception 'Kantong tujuan "%" tidak menggunakan Alokasi.', v_new_dst_pocket.name;
         end if;
       end if;
 

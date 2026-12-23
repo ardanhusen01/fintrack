@@ -1,248 +1,134 @@
-import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
-import { Button } from '@heroui/react';
-import { Moon, Sun } from 'lucide-react';
+// Mengimpor komponen inti routing dari React Router v7.
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+// Mengimpor tiga penjaga rute (guest, wajib login, dan wajib selesai pengaturan awal).
 import { GuestRoute, OnboardingGuard, ProtectedRoute } from '../components/guards/RouteGuards';
-import BrandLogo from '../components/ui/BrandLogo';
-import { useAuth } from '../context/AuthContext';
-import { useTheme } from '../context/ThemeContext';
+// Mengimpor kerangka tampilan utama aplikasi (sidebar desktop + navigasi mobile).
+import AppLayout from '../layouts/AppLayout';
+// Mengimpor halaman autentikasi: Lupa Kata Sandi.
 import ForgotPasswordPage from '../pages/auth/ForgotPasswordPage';
+// Mengimpor halaman autentikasi: Masuk.
 import LoginPage from '../pages/auth/LoginPage';
+// Mengimpor halaman autentikasi: Daftar Akun.
 import RegisterPage from '../pages/auth/RegisterPage';
+// Mengimpor halaman autentikasi: Atur Ulang Kata Sandi.
 import ResetPasswordPage from '../pages/auth/ResetPasswordPage';
+// Mengimpor halaman utama Beranda.
+import DashboardPage from '../pages/dashboard/DashboardPage';
+// Mengimpor halaman rincian Target Tabungan.
+import GoalDetailPage from '../pages/goals/GoalDetailPage';
+// Mengimpor halaman daftar Target Tabungan.
+import GoalsPage from '../pages/goals/GoalsPage';
+// Mengimpor halaman rincian Catatan Keuangan.
+import NoteDetailPage from '../pages/notes/NoteDetailPage';
+// Mengimpor halaman formulir buat/ubah Catatan Keuangan.
+import NoteEditorPage from '../pages/notes/NoteEditorPage';
+// Mengimpor halaman daftar Pencatatan terpisah.
+import NotesPage from '../pages/notes/NotesPage';
+// Mengimpor halaman pengaturan awal langkah 2 (Alokasi pertama).
 import InitialAllocationPage from '../pages/onboarding/InitialAllocationPage';
+// Mengimpor halaman pengaturan awal langkah 1 (Kantong pertama).
 import InitialPocketPage from '../pages/onboarding/InitialPocketPage';
+// Mengimpor halaman kelola pembagian pos Alokasi di dalam kantong.
+import ManageAllocationsPage from '../pages/pockets/ManageAllocationsPage';
+// Mengimpor halaman rincian Kantong.
+import PocketDetailPage from '../pages/pockets/PocketDetailPage';
+// Mengimpor halaman daftar Kantong & Alokasi.
+import PocketsPage from '../pages/pockets/PocketsPage';
+// Mengimpor halaman ubah Transaksi.
+import EditTransactionPage from '../pages/transactions/EditTransactionPage';
+// Mengimpor halaman rincian Transaksi.
+import TransactionDetailPage from '../pages/transactions/TransactionDetailPage';
+// Mengimpor halaman daftar riwayat Transaksi dan ekspor CSV/Excel.
+import TransactionsPage from '../pages/transactions/TransactionsPage';
 
-const QUICK_LINKS = [
-  { to: '/login', label: 'Masuk' },
-  { to: '/register', label: 'Daftar' },
-  { to: '/forgot-password', label: 'Lupa Kata Sandi' },
-  { to: '/reset-password', label: 'Atur Ulang Kata Sandi' },
-  { to: '/dashboard', label: 'Beranda' },
-];
-
-/**
- * Halaman placeholder sementara untuk memverifikasi alur router, theme toggle, dan route guards.
- */
+// Halaman placeholder sementara di dalam AppLayout untuk modul tahap berikutnya (Pengaturan).
 function RoutePlaceholder({ title, description, area }) {
-  const { theme, toggleTheme } = useTheme();
-  const { user, signOut } = useAuth();
-
+  // Merender kartu info sederhana dengan gaya ledger FinTrack.
   return (
-    <div className="min-h-screen bg-background px-6 py-10 text-foreground">
-      <div className="mx-auto max-w-2xl">
-        <div className="ft-ledger-sheet p-8">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-6">
-            <BrandLogo size="md" />
-
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                onPress={toggleTheme}
-                aria-label="Ubah tema tampilan"
-              >
-                {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-                <span>{theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}</span>
-              </Button>
-
-              {user && (
-                <Button variant="danger-soft" size="sm" onPress={signOut}>
-                  Keluar
-                </Button>
-              )}
-            </div>
-          </div>
-
-          <div className="py-6">
-            <span className="inline-flex rounded-full bg-info-soft px-3 py-1 text-xs font-semibold text-info-soft-text">
-              {area}
-            </span>
-            <h1 className="mt-3 text-2xl font-bold tracking-tight">{title}</h1>
-            <p className="mt-2 text-sm text-muted">{description}</p>
-          </div>
-
-          <div className="border-t border-border pt-6">
-            <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted">
-              Navigasi Uji Rute
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {QUICK_LINKS.map((item) => (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  className="rounded-full border border-border bg-surface-secondary px-3.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-accent hover:text-accent"
-                >
-                  {item.label}
-                </Link>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <section className="ft-ledger-sheet p-6 sm:p-8">
+      {/* Lencana penanda area aplikasi. */}
+      <span className="inline-flex rounded-full bg-info-soft px-3 py-1 text-xs font-semibold text-info-soft-text">
+        {area}
+      </span>
+      {/* Judul halaman sementara. */}
+      <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground">{title}</h1>
+      {/* Deskripsi singkat modul yang akan dikerjakan pada tahap berikutnya. */}
+      <p className="mt-2 max-w-2xl text-sm text-muted">{description}</p>
+    </section>
   );
 }
 
-/**
- * Konfigurasi seluruh rute halaman FinTrack beserta pembungkus guard masing-masing.
- */
+// Konfigurasi seluruh rute halaman FinTrack beserta pembungkus guard masing-masing.
 export default function AppRouter() {
+  // Merender BrowserRouter untuk mengelola URL di sisi klien (SPA).
   return (
     <BrowserRouter>
+      {/* Daftar seluruh kemungkinan rute aplikasi FinTrack. */}
       <Routes>
-        {/* Area Tamu (hanya untuk user yang belum login) */}
+        {/* Area Tamu: hanya dapat diakses oleh pengguna yang belum masuk. */}
         <Route element={<GuestRoute />}>
+          {/* Halaman masuk akun. */}
           <Route path="/login" element={<LoginPage />} />
+          {/* Halaman pendaftaran akun baru. */}
           <Route path="/register" element={<RegisterPage />} />
+          {/* Halaman permintaan tautan reset kata sandi. */}
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         </Route>
 
-        {/* Rute Pemulihan Kata Sandi (dibuka dari tautan email Supabase) */}
+        {/* Rute Pemulihan Kata Sandi (dibuka langsung dari tautan email Supabase). */}
         <Route path="/reset-password" element={<ResetPasswordPage />} />
 
-        {/* Area Terproteksi (wajib login) */}
+        {/* Area Terproteksi: wajib sudah login. */}
         <Route element={<ProtectedRoute />}>
-          {/* Pengaturan Awal 2 Langkah */}
+          {/* Pengaturan Awal 2 Langkah sebelum masuk ke aplikasi utama. */}
           <Route path="/onboarding/pocket" element={<InitialPocketPage />} />
           <Route path="/onboarding/allocation/:pocketId" element={<InitialAllocationPage />} />
 
-          {/* Area Aplikasi Utama (wajib sudah punya minimal 1 Kantong aktif) */}
+          {/* Area Aplikasi Utama: wajib sudah memiliki minimal 1 Kantong aktif. */}
           <Route element={<OnboardingGuard />}>
-            <Route
-              path="/dashboard"
-              element={
-                <RoutePlaceholder
-                  area="Aplikasi Utama"
-                  title="Beranda — FinTrack"
-                  description="Ringkasan total saldo, arus kas bulanan, daftar kantong, dan transaksi terbaru."
-                />
-              }
-            />
-            <Route
-              path="/transactions"
-              element={
-                <RoutePlaceholder
-                  area="Aplikasi Utama"
-                  title="Transaksi — FinTrack"
-                  description="Riwayat pemasukan, pengeluaran, pindah saldo antar kantong, serta ekspor PDF/Excel."
-                />
-              }
-            />
-            <Route
-              path="/transactions/:id"
-              element={
-                <RoutePlaceholder
-                  area="Aplikasi Utama"
-                  title="Rincian Transaksi — FinTrack"
-                  description="Rincian lengkap transaksi beserta pembagian pos alokasinya."
-                />
-              }
-            />
-            <Route
-              path="/transactions/:id/edit"
-              element={
-                <RoutePlaceholder
-                  area="Aplikasi Utama"
-                  title="Ubah Transaksi — FinTrack"
-                  description="Ubah data transaksi dengan penghitungan ulang saldo secara otomatis."
-                />
-              }
-            />
-            <Route
-              path="/pockets"
-              element={
-                <RoutePlaceholder
-                  area="Aplikasi Utama"
-                  title="Kantong & Alokasi — FinTrack"
-                  description="Daftar kantong keuangan beserta total dana yang tersimpan."
-                />
-              }
-            />
-            <Route
-              path="/pockets/:id"
-              element={
-                <RoutePlaceholder
-                  area="Aplikasi Utama"
-                  title="Rincian Kantong — FinTrack"
-                  description="Ringkasan saldo kantong, daftar pos alokasi, dan riwayat transaksi terkait."
-                />
-              }
-            />
-            <Route
-              path="/pockets/:id/allocations"
-              element={
-                <RoutePlaceholder
-                  area="Aplikasi Utama"
-                  title="Kelola Alokasi — FinTrack"
-                  description="Pengaturan pembagian saldo ke beberapa pos alokasi di dalam kantong."
-                />
-              }
-            />
-            <Route
-              path="/notes"
-              element={
-                <RoutePlaceholder
-                  area="Aplikasi Utama"
-                  title="Pencatatan — FinTrack"
-                  description="Catatan anggaran terpisah yang tidak memengaruhi saldo kantong."
-                />
-              }
-            />
-            <Route
-              path="/notes/new"
-              element={
-                <RoutePlaceholder
-                  area="Aplikasi Utama"
-                  title="Buat Catatan — FinTrack"
-                  description="Buat catatan keuangan baru beserta daftar pemasukan dan pengeluaran terpisah."
-                />
-              }
-            />
-            <Route
-              path="/notes/:id"
-              element={
-                <RoutePlaceholder
-                  area="Aplikasi Utama"
-                  title="Rincian Catatan — FinTrack"
-                  description="Ringkasan dan daftar pos pada catatan keuangan."
-                />
-              }
-            />
-            <Route
-              path="/goals"
-              element={
-                <RoutePlaceholder
-                  area="Aplikasi Utama"
-                  title="Target Tabungan — FinTrack"
-                  description="Target tabungan yang terhubung langsung ke wadah pos alokasi khusus."
-                />
-              }
-            />
-            <Route
-              path="/goals/:id"
-              element={
-                <RoutePlaceholder
-                  area="Aplikasi Utama"
-                  title="Rincian Target Tabungan — FinTrack"
-                  description="Progres target tabungan dan riwayat setoran dana."
-                />
-              }
-            />
-            <Route
-              path="/settings"
-              element={
-                <RoutePlaceholder
-                  area="Aplikasi Utama"
-                  title="Pengaturan — FinTrack"
-                  description="Pengaturan profil, foto profil, kategori, bahasa, mata uang, dan tema tampilan."
-                />
-              }
-            />
+            {/* Kerangka navigasi bersama (sidebar desktop & bilah bawah mobile). */}
+            <Route element={<AppLayout />}>
+              {/* Beranda utama dengan Hero Navy, grafik, ringkasan alokasi, dan tombol transaksi cepat. */}
+              <Route path="/dashboard" element={<DashboardPage />} />
+
+              {/* Modul Transaksi: riwayat, rincian, ubah transaksi, dan ekspor CSV/Excel. */}
+              <Route path="/transactions" element={<TransactionsPage />} />
+              <Route path="/transactions/:id" element={<TransactionDetailPage />} />
+              <Route path="/transactions/:id/edit" element={<EditTransactionPage />} />
+
+              {/* Modul Kantong & Alokasi: daftar kantong, rincian, dan editor pos alokasi. */}
+              <Route path="/pockets" element={<PocketsPage />} />
+              <Route path="/pockets/:id" element={<PocketDetailPage />} />
+              <Route path="/pockets/:id/allocations" element={<ManageAllocationsPage />} />
+
+              {/* Modul Pencatatan: daftar catatan terpisah, buat baru, rincian, dan ubah catatan. */}
+              <Route path="/notes" element={<NotesPage />} />
+              <Route path="/notes/new" element={<NoteEditorPage />} />
+              <Route path="/notes/:id" element={<NoteDetailPage />} />
+              <Route path="/notes/:id/edit" element={<NoteEditorPage />} />
+
+              {/* Modul Target Tabungan (Goals): daftar target, pengingat tenggat, dan rincian setoran. */}
+              <Route path="/goals" element={<GoalsPage />} />
+              <Route path="/goals/:id" element={<GoalDetailPage />} />
+
+              {/* Modul Pengaturan: masih placeholder untuk tahap selanjutnya. */}
+              <Route
+                path="/settings"
+                element={
+                  <RoutePlaceholder
+                    area="Aplikasi Utama"
+                    title="Pengaturan — FinTrack"
+                    description="Pengaturan profil, foto profil, kategori, bahasa, mata uang, dan tema tampilan."
+                  />
+                }
+              />
+            </Route>
           </Route>
         </Route>
 
-        {/* Root & Fallback */}
+        {/* Pengalihan alamat utama (/) langsung ke halaman Beranda. */}
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        {/* Pengalihan seluruh alamat tidak dikenal kembali ke Beranda (guard akan mengarahkan jika belum login). */}
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
     </BrowserRouter>
