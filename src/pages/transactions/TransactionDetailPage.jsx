@@ -17,8 +17,8 @@ import {
   // Ikon tempat sampah untuk tombol hapus transaksi.
   Trash2,
 } from 'lucide-react';
-// Mengimpor modal konfirmasi hapus bawaan aplikasi berbasis HeroUI v3.
-import ConfirmModal from '../../components/ui/ConfirmModal';
+// Mengimpor modal konfirmasi hapus seragam (Soft Delete 30 hari vs Hapus Permanen).
+import DeleteConfirmModal from '../../components/ui/DeleteConfirmModal';
 // Mengimpor helper ikon kategori dan penerjemah pesan error database ke Bahasa Indonesia.
 import { getCategoryIcon, translatePocketError } from '../../constants/pocketOptions';
 // Mengimpor hook autentikasi untuk mengambil data user login dan profilnya.
@@ -31,6 +31,8 @@ import {
   fetchTransactionById,
   getTransactionTypeLabel,
 } from '../../services/transactionService';
+// Mengimpor helper soft delete dan restore (Undo) transaksi.
+import { restoreTransaction, softDeleteTransaction } from '../../services/trashService';
 // Mengimpor fungsi pemformat nominal rupiah, tanggal, dan nominal bertanda (+ / -).
 import {
   formatCurrency,
@@ -47,7 +49,7 @@ export default function TransactionDetailPage() {
   // Mengambil user yang sedang login dan profil preferensi pengguna.
   const { user, profile } = useAuth();
   // Mengambil helper notifikasi toast global.
-  const { notifyTransaction } = useFeedback();
+  const { notifyTransaction, showFeedback } = useFeedback();
   // Menentukan format tanggal sesuai preferensi profil, default DD/MM/YYYY.
   const dateFormat = profile?.date_format || 'DD/MM/YYYY';
 
@@ -95,40 +97,60 @@ export default function TransactionDetailPage() {
     loadTransaction();
   }, [loadTransaction]);
 
-  // Menghapus transaksi secara atomik lewat RPC delete_transaction saat pengguna menekan "Ya, Hapus".
-  const handleConfirmDelete = async () => {
-    // Pengaman agar fungsi tidak berjalan bila objek transaksi kosong.
+  // Memindahkan transaksi ke Tempat Sampah (30 hari) & membalik saldo secara atomik + Undo.
+  const handleSoftDelete = async () => {
     if (!tx) return;
-    // Aktifkan status loading tombol hapus dan bersihkan pesan error sebelumnya.
     setDeleting(true);
     setErrorMessage('');
     try {
-      // Panggil fungsi hapus yang otomatis mengembalikan saldo kantong dan pos alokasi.
-      await deleteTransaction(tx.id);
-      // Tampilkan pop-up toast sukses hanya setelah transaksi benar-benar terhapus di Supabase.
-      notifyTransaction({
-        // Menandai aksi hapus transaksi.
-        action: 'delete',
-        // Jenis transaksi yang dihapus.
-        type: tx.type,
-        // Nominal transaksi yang dihapus.
-        amount: tx.amount,
-        // Nama transaksi yang dihapus.
-        title: tx.title,
-        // Nama kantong asal atau utama.
-        pocketName: tx.pocket?.name || '',
-        // Nama kantong tujuan bila pindah saldo.
-        toPocketName: tx.toPocket?.name || '',
+      await softDeleteTransaction(tx.id);
+      showFeedback({
+        title: 'Transaksi dipindahkan ke Sampah',
+        description: `"${tx.title}" disimpan 30 hari & saldo terkait telah dikembalikan.`,
+        variant: 'delete',
+        actionLabel: 'Urungkan',
+        onAction: async () => {
+          try {
+            await restoreTransaction(tx.id);
+            showFeedback({ title: 'Transaksi dipulihkan', variant: 'success' });
+          } catch (err) {
+            showFeedback({
+              title: 'Gagal memulihkan transaksi',
+              description: err?.message || translatePocketError(err),
+              variant: 'error',
+            });
+          }
+        },
       });
-      // Setelah terhapus, kembali ke daftar riwayat transaksi.
       navigate('/transactions', { replace: true });
     } catch (err) {
-      // Tampilkan pesan error yang mudah dipahami jika penghapusan gagal.
       setErrorMessage(translatePocketError(err));
-      // Tutup dialog konfirmasi agar pengguna dapat membaca pesan error di halaman.
       setConfirmDeleteOpen(false);
     } finally {
-      // Hentikan indikator loading tombol hapus.
+      setDeleting(false);
+    }
+  };
+
+  // Menghapus transaksi secara permanen lewat RPC delete_transaction setelah konfirmasi checkbox.
+  const handlePermanentDelete = async () => {
+    if (!tx) return;
+    setDeleting(true);
+    setErrorMessage('');
+    try {
+      await deleteTransaction(tx.id);
+      notifyTransaction({
+        action: 'delete',
+        type: tx.type,
+        amount: tx.amount,
+        title: tx.title,
+        pocketName: tx.pocket?.name || '',
+        toPocketName: tx.toPocket?.name || '',
+      });
+      navigate('/transactions', { replace: true });
+    } catch (err) {
+      setErrorMessage(translatePocketError(err));
+      setConfirmDeleteOpen(false);
+    } finally {
       setDeleting(false);
     }
   };
@@ -350,18 +372,20 @@ export default function TransactionDetailPage() {
         </div>
       </section>
 
-      {/* Dialog Konfirmasi Hapus sebelum data transaksi benar-benar dihapus. */}
-      <ConfirmModal
+      {/* Dialog Konfirmasi Hapus seragam (Sampah 30 hari vs Hapus Permanen) */}
+      <DeleteConfirmModal
         isOpen={confirmDeleteOpen}
-        // Tutup dialog saat pengguna membatalkan.
         onClose={() => setConfirmDeleteOpen(false)}
-        // Jalankan penghapusan permanen saat pengguna mengonfirmasi.
-        onConfirm={handleConfirmDelete}
-        variant="danger"
+        onSoftDelete={handleSoftDelete}
+        onPermanentDelete={handlePermanentDelete}
         isLoading={deleting}
-        title="Hapus Transaksi Ini?"
-        description="Saat transaksi dihapus, saldo kantong dan pos alokasi terkait akan dikembalikan secara otomatis."
-        confirmLabel="Ya, Hapus"
+        entityLabel="Transaksi"
+        itemTitle={tx.title}
+        itemMeta={`${getTransactionTypeLabel(tx.type)}${tx.category?.name ? ` · ${tx.category.name}` : ''}`}
+        itemAmount={tx.amount}
+        itemDate={tx.transaction_date}
+        dateFormat={dateFormat}
+        softDeleteNote="Saldo kantong dan pos alokasi dikembalikan otomatis. Transaksi disimpan 30 hari di Tempat Sampah."
       />
     </div>
   );

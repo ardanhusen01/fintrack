@@ -30,6 +30,10 @@ import InitialAllocationPage from '../pages/onboarding/InitialAllocationPage';
 import InitialPocketPage from '../pages/onboarding/InitialPocketPage';
 // Mengimpor halaman kelola pembagian pos Alokasi di dalam kantong.
 import ManageAllocationsPage from '../pages/pockets/ManageAllocationsPage';
+// Mengimpor halaman Pengaturan profil, kategori, preferensi, dan akun.
+import SettingsPage from '../pages/settings/SettingsPage';
+// Mengimpor halaman Tempat Sampah (Soft Delete — Retensi 30 hari).
+import TrashPage from '../pages/trash/TrashPage';
 // Mengimpor halaman rincian Kantong.
 import PocketDetailPage from '../pages/pockets/PocketDetailPage';
 // Mengimpor halaman daftar Kantong & Alokasi.
@@ -40,23 +44,6 @@ import EditTransactionPage from '../pages/transactions/EditTransactionPage';
 import TransactionDetailPage from '../pages/transactions/TransactionDetailPage';
 // Mengimpor halaman daftar riwayat Transaksi dan ekspor CSV/Excel.
 import TransactionsPage from '../pages/transactions/TransactionsPage';
-
-// Halaman placeholder sementara di dalam AppLayout untuk modul tahap berikutnya (Pengaturan).
-function RoutePlaceholder({ title, description, area }) {
-  // Merender kartu info sederhana dengan gaya ledger FinTrack.
-  return (
-    <section className="ft-ledger-sheet p-6 sm:p-8">
-      {/* Lencana penanda area aplikasi. */}
-      <span className="inline-flex rounded-full bg-info-soft px-3 py-1 text-xs font-semibold text-info-soft-text">
-        {area}
-      </span>
-      {/* Judul halaman sementara. */}
-      <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground">{title}</h1>
-      {/* Deskripsi singkat modul yang akan dikerjakan pada tahap berikutnya. */}
-      <p className="mt-2 max-w-2xl text-sm text-muted">{description}</p>
-    </section>
-  );
-}
 
 // Konfigurasi seluruh rute halaman FinTrack beserta pembungkus guard masing-masing.
 export default function AppRouter() {
@@ -111,17 +98,11 @@ export default function AppRouter() {
               <Route path="/goals" element={<GoalsPage />} />
               <Route path="/goals/:id" element={<GoalDetailPage />} />
 
-              {/* Modul Pengaturan: masih placeholder untuk tahap selanjutnya. */}
-              <Route
-                path="/settings"
-                element={
-                  <RoutePlaceholder
-                    area="Aplikasi Utama"
-                    title="Pengaturan — FinTrack"
-                    description="Pengaturan profil, foto profil, kategori, bahasa, mata uang, dan tema tampilan."
-                  />
-                }
-              />
+              {/* Modul Pengaturan: profil, foto, kategori, preferensi, kata sandi, dan keluar. */}
+              <Route path="/settings" element={<SettingsPage />} />
+
+              {/* Modul Tempat Sampah: pulihkan atau hapus permanen data (retensi 30 hari). */}
+              <Route path="/trash" element={<TrashPage />} />
             </Route>
           </Route>
         </Route>

@@ -6,23 +6,23 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button, Checkbox, Modal } from '@heroui/react';
 // Mengimpor ikon-ikon antarmuka dari lucide-react.
 import { AlertCircle, ArrowLeft, Calendar, Download, Pencil, Trash2 } from 'lucide-react';
-// Mengimpor modal konfirmasi hapus sebagai pengganti window.confirm bawaan browser.
-import ConfirmModal from '../../components/ui/ConfirmModal';
+// Mengimpor modal konfirmasi hapus seragam (Soft Delete 30 hari vs Hapus Permanen).
+import DeleteConfirmModal from '../../components/ui/DeleteConfirmModal';
 // Mengimpor penerjemah pesan error database menjadi Bahasa Indonesia.
 import { translatePocketError } from '../../constants/pocketOptions';
 // Mengimpor hook autentikasi untuk mengambil data user dan profil.
 import { useAuth } from '../../context/AuthContext';
 // Mengimpor hook notifikasi toast global.
 import { useFeedback } from '../../context/FeedbackContext';
-// Mengimpor fungsi hapus, ekspor file, dan pengambil detail catatan keuangan.
+// Mengimpor fungsi ekspor file dan pengambil detail catatan keuangan.
 import {
-  // Menghapus catatan beserta seluruh itemnya dari Supabase.
-  deleteFinancialNote,
   // Mengekspor catatan menjadi file PDF atau Excel (.xlsx).
   exportFinancialNoteToFile,
   // Mengambil detail lengkap satu catatan berdasarkan ID.
   fetchFinancialNoteById,
 } from '../../services/noteService';
+// Mengimpor helper soft delete, restore (Undo), dan hapus permanen catatan.
+import { hardDeleteNote, restoreNote, softDeleteNote } from '../../services/trashService';
 // Mengimpor helper pemformat mata uang Rupiah dan tanggal.
 import { formatCurrency, formatDate } from '../../utils/formatters';
 
@@ -92,29 +92,51 @@ export default function NoteDetailPage() {
     loadNote();
   }, [loadNote]);
 
-  // Fungsi untuk menghapus catatan setelah pengguna menekan konfirmasi di dialog.
-  const handleConfirmDelete = async () => {
-    // Pastikan data catatan dan user tersedia.
+  // Memindahkan catatan ke Tempat Sampah (30 hari) dengan aksi cepat Urungkan.
+  const handleSoftDelete = async () => {
     if (!note || !user?.id) return;
-    // Nyalakan indikator loading pada tombol konfirmasi hapus.
     setDeleting(true);
     try {
-      // Hapus catatan dari Supabase.
-      await deleteFinancialNote(user.id, note.id);
-      // Tampilkan toast sukses setelah penghapusan berhasil.
+      await softDeleteNote(user.id, note.id);
       showFeedback({
-        title: 'Berhasil menghapus catatan',
-        description: `Catatan "${note.title}" telah dihapus.`,
+        title: 'Catatan dipindahkan ke Sampah',
+        description: `"${note.title}" disimpan 30 hari sebelum dihapus permanen.`,
         variant: 'delete',
+        actionLabel: 'Urungkan',
+        onAction: async () => {
+          try {
+            await restoreNote(user.id, note.id);
+            showFeedback({ title: 'Catatan dipulihkan', variant: 'success' });
+          } catch (err) {
+            showFeedback({ title: 'Gagal memulihkan catatan', description: translatePocketError(err), variant: 'error' });
+          }
+        },
       });
-      // Arahkan kembali ke halaman daftar catatan.
       navigate('/notes', { replace: true });
     } catch (err) {
-      // Tampilkan pesan error dan tutup dialog konfirmasi jika gagal menghapus.
       setErrorMessage(translatePocketError(err));
       setConfirmDeleteOpen(false);
     } finally {
-      // Matikan indikator loading.
+      setDeleting(false);
+    }
+  };
+
+  // Menghapus catatan secara permanen setelah konfirmasi checkbox.
+  const handlePermanentDelete = async () => {
+    if (!note || !user?.id) return;
+    setDeleting(true);
+    try {
+      await hardDeleteNote(user.id, note.id);
+      showFeedback({
+        title: 'Catatan dihapus permanen',
+        description: `Catatan "${note.title}" tidak dapat dikembalikan.`,
+        variant: 'delete',
+      });
+      navigate('/notes', { replace: true });
+    } catch (err) {
+      setErrorMessage(translatePocketError(err));
+      setConfirmDeleteOpen(false);
+    } finally {
       setDeleting(false);
     }
   };
@@ -476,16 +498,18 @@ export default function NoteDetailPage() {
         </Modal.Container>
       </Modal.Backdrop>
 
-      {/* Dialog konfirmasi sebelum menghapus catatan beserta seluruh itemnya */}
-      <ConfirmModal
+      {/* Dialog konfirmasi hapus seragam (Sampah 30 hari vs Hapus Permanen) */}
+      <DeleteConfirmModal
         isOpen={confirmDeleteOpen}
         onClose={() => setConfirmDeleteOpen(false)}
-        onConfirm={handleConfirmDelete}
+        onSoftDelete={handleSoftDelete}
+        onPermanentDelete={handlePermanentDelete}
         isLoading={deleting}
-        variant="danger"
-        title={`Hapus catatan "${note.title}"?`}
-        description="Seluruh item di dalam catatan ini akan ikut terhapus. Saldo Kantong Anda tidak terpengaruh."
-        confirmLabel="Ya, Hapus"
+        entityLabel="Catatan"
+        itemTitle={note.title}
+        itemMeta="Catatan Terpisah (tanpa efek saldo)"
+        itemDate={note.period_start}
+        dateFormat={dateFormat}
       />
     </div>
   );

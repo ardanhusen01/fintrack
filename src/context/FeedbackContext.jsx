@@ -149,7 +149,14 @@ export function FeedbackProvider({ children }) {
 
   // Menambahkan satu notifikasi toast baru ke layar dengan batas antrean maksimal 3 kartu.
   const showFeedback = useCallback(
-    ({ title, description = '', variant = 'success', duration = AUTO_DISMISS_MS }) => {
+    ({
+      title,
+      description = '',
+      variant = 'success',
+      duration = AUTO_DISMISS_MS,
+      actionLabel = '',
+      onAction = null,
+    }) => {
       // Membuat ID unik untuk setiap toast.
       const id =
         typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -159,7 +166,10 @@ export function FeedbackProvider({ children }) {
       // Memasukkan toast baru sambil memangkas antrean terlama bila melebihi batas maksimal.
       setToasts((prev) => {
         // Tambahkan toast baru di bagian akhir daftar.
-        const appended = [...prev, { id, title, description, variant, exiting: false }];
+        const appended = [
+          ...prev,
+          { id, title, description, variant, actionLabel, onAction, exiting: false },
+        ];
         // Jika masih dalam batas aman, kembalikan langsung.
         if (appended.length <= MAX_VISIBLE_TOASTS) return appended;
         // Hitung berapa toast paling lama yang harus dikeluarkan dari antrean.
@@ -345,6 +355,19 @@ export function FeedbackProvider({ children }) {
                 {/* Deskripsi tambahan (nominal / kantong) hanya dirender bila tersedia. */}
                 {item.description && (
                   <p className="mt-0.5 text-xs leading-relaxed text-muted">{item.description}</p>
+                )}
+                {/* Tombol aksi cepat opsional (mis. Urungkan / Undo setelah pindah ke Sampah). */}
+                {item.actionLabel && typeof item.onAction === 'function' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      dismissToast(item.id);
+                      item.onAction();
+                    }}
+                    className="mt-2 inline-flex items-center rounded-full bg-[#142B4A]/10 px-2.5 py-1 text-[11px] font-bold text-[#142B4A] transition-colors hover:bg-[#142B4A]/20 dark:bg-white/10 dark:text-white dark:hover:bg-white/20"
+                  >
+                    {item.actionLabel}
+                  </button>
                 )}
               </div>
 

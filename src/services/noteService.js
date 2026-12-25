@@ -51,6 +51,7 @@ export async function fetchFinancialNotes(userId) {
       .select('id, title, period_start, period_end, description, created_at, updated_at')
       // Membatasi hasil hanya milik pengguna yang sedang login.
       .eq('user_id', userId)
+      .is('deleted_at', null)
       // Mengurutkan dari tanggal mulai periode terbaru.
       .order('period_start', { ascending: false })
       // Bila periode sama, urutkan dari waktu pembuatan terbaru.
@@ -115,6 +116,7 @@ export async function fetchFinancialNoteById(userId, noteId) {
       .eq('id', noteId)
       // Memastikan hanya milik pengguna ini.
       .eq('user_id', userId)
+      .is('deleted_at', null)
       // Mengembalikan null jika catatan tidak ditemukan.
       .maybeSingle(),
     // Query kedua: mengambil seluruh baris item di dalam catatan ini.

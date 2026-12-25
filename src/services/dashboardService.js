@@ -231,8 +231,9 @@ export async function fetchDashboardData(userId, period = 'month', customRange =
       .select('id, name, description, icon, color, current_balance, has_allocation')
       // Membatasi hanya milik pengguna yang sedang login.
       .eq('user_id', userId)
-      // Hanya menghitung kantong yang masih aktif.
+      // Hanya menghitung kantong yang masih aktif dan tidak di Tempat Sampah.
       .eq('is_active', true)
+      .is('deleted_at', null)
       // Mengurutkan sesuai waktu pembuatan kantong.
       .order('created_at', { ascending: true }),
     // Mengambil pos alokasi milik pengguna untuk menghitung ringkasan alokasi keseluruhan.
@@ -242,7 +243,8 @@ export async function fetchDashboardData(userId, period = 'month', customRange =
       // Hanya mengambil id, pemilik kantong, dan saldonya.
       .select('id, pocket_id, balance')
       // Membatasi hanya milik pengguna ini.
-      .eq('user_id', userId),
+      .eq('user_id', userId)
+      .is('deleted_at', null),
     // Mengambil transaksi dalam rentang tanggal periode aktif.
     supabase
       // Memilih tabel transactions.
@@ -252,6 +254,7 @@ export async function fetchDashboardData(userId, period = 'month', customRange =
       // Membatasi hanya milik pengguna ini.
       .eq('user_id', userId)
       // Transaksi mulai dari tanggal awal periode.
+      .is('deleted_at', null)
       .gte('transaction_date', startDate)
       // Transaksi sampai tanggal akhir periode.
       .lte('transaction_date', endDate)

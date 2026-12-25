@@ -13,6 +13,7 @@ export async function fetchPocketsWithAllocations(userId) {
       .select('id, name, description, icon, color, opening_balance, current_balance, has_allocation, is_active, created_at')
       // Membatasi hasil hanya milik pengguna yang sedang masuk.
       .eq('user_id', userId)
+      .is('deleted_at', null)
       // Mengurutkan kantong berdasarkan waktu pembuatan.
       .order('created_at', { ascending: true }),
     // Mengambil semua pos alokasi milik pengguna.
@@ -23,6 +24,7 @@ export async function fetchPocketsWithAllocations(userId) {
       .select('id, pocket_id, name, balance, description, created_at')
       // Membatasi hanya milik pengguna yang sedang masuk.
       .eq('user_id', userId)
+      .is('deleted_at', null)
       // Mengurutkan pos alokasi berdasarkan waktu pembuatan.
       .order('created_at', { ascending: true }),
     // Mengambil target tabungan yang masih aktif untuk menandai alokasi yang terkunci.
@@ -34,7 +36,8 @@ export async function fetchPocketsWithAllocations(userId) {
       // Membatasi hanya milik pengguna yang sedang masuk.
       .eq('user_id', userId)
       // Hanya mengambil target yang masih berjalan (aktif).
-      .eq('status', 'active'),
+      .eq('status', 'active')
+      .is('deleted_at', null),
   ]);
 
   // Melempar error jika gagal membaca daftar kantong.
@@ -120,6 +123,7 @@ export async function fetchPocketDetail(userId, pocketId) {
       .eq('id', pocketId)
       // Memastikan hanya milik pengguna yang sedang masuk.
       .eq('user_id', userId)
+      .is('deleted_at', null)
       // Mengembalikan null bila kantong tidak ditemukan.
       .maybeSingle(),
     // Mengambil pos alokasi di dalam kantong tersebut.
@@ -132,6 +136,7 @@ export async function fetchPocketDetail(userId, pocketId) {
       .eq('pocket_id', pocketId)
       // Memastikan hanya milik pengguna yang sedang masuk.
       .eq('user_id', userId)
+      .is('deleted_at', null)
       // Mengurutkan dari pos alokasi yang paling dulu dibuat.
       .order('created_at', { ascending: true }),
     // Mengambil target tabungan aktif di kantong ini.
@@ -145,7 +150,8 @@ export async function fetchPocketDetail(userId, pocketId) {
       // Memastikan hanya milik pengguna yang sedang masuk.
       .eq('user_id', userId)
       // Hanya target yang masih aktif.
-      .eq('status', 'active'),
+      .eq('status', 'active')
+      .is('deleted_at', null),
     // Mengambil daftar kategori untuk melengkapi ikon dan nama di riwayat transaksi.
     supabase
       // Memilih tabel categories.
@@ -163,6 +169,7 @@ export async function fetchPocketDetail(userId, pocketId) {
       // Memastikan hanya milik pengguna yang sedang masuk.
       .eq('user_id', userId)
       // Memfilter transaksi keluar/masuk pada kantong ini atau transfer masuk ke kantong ini.
+      .is('deleted_at', null)
       .or(`pocket_id.eq.${pocketId},to_pocket_id.eq.${pocketId}`)
       // Mengurutkan dari tanggal terbaru.
       .order('transaction_date', { ascending: false })
@@ -348,14 +355,16 @@ export async function togglePocketActive(userId, pocketId, nextActive) {
         .from('pockets')
         .select('id', { count: 'exact', head: true })
         .eq('user_id', userId)
-        .eq('is_active', true),
+        .eq('is_active', true)
+        .is('deleted_at', null),
       // Menghitung target tabungan aktif yang tersimpan di dalam kantong ini.
       supabase
         .from('goals')
         .select('id', { count: 'exact', head: true })
         .eq('user_id', userId)
         .eq('pocket_id', pocketId)
-        .eq('status', 'active'),
+        .eq('status', 'active')
+        .is('deleted_at', null),
     ]);
 
     // Melempar error jika salah satu query pemeriksaan gagal.

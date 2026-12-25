@@ -94,6 +94,7 @@ export async function fetchGoals(userId) {
       .select('id, user_id, pocket_id, allocation_id, name, icon, color, target_amount, current_amount, target_date, description, status, created_at')
       // Membatasi hasil hanya milik pengguna yang sedang masuk.
       .eq('user_id', userId)
+      .is('deleted_at', null)
       // Mengurutkan dari target yang paling baru dibuat.
       .order('created_at', { ascending: false }),
     // Query kedua: mengambil informasi dasar kantong beserta saldo untuk menampilkan nama dan validasi target.
@@ -103,7 +104,8 @@ export async function fetchGoals(userId) {
       // Memilih kolom ringkas kantong termasuk current_balance.
       .select('id, name, color, icon, has_allocation, current_balance, is_active')
       // Membatasi hanya kantong milik pengguna ini.
-      .eq('user_id', userId),
+      .eq('user_id', userId)
+      .is('deleted_at', null),
     // Query ketiga: mengambil pos alokasi yang menjadi wadah penyimpanan dana target.
     supabase
       // Memilih tabel allocations.
@@ -111,7 +113,8 @@ export async function fetchGoals(userId) {
       // Memilih kolom ringkas pos alokasi.
       .select('id, pocket_id, name, balance')
       // Membatasi hanya pos alokasi milik pengguna ini.
-      .eq('user_id', userId),
+      .eq('user_id', userId)
+      .is('deleted_at', null),
   ]);
 
   // Melempar error jika query daftar target gagal.
@@ -184,6 +187,7 @@ export async function fetchGoalById(userId, goalId) {
       .eq('id', goalId)
       // Memastikan target milik pengguna yang sedang login.
       .eq('user_id', userId)
+      .is('deleted_at', null)
       // Mengembalikan null jika target tidak ditemukan.
       .maybeSingle(),
     // Query kedua: mengambil seluruh riwayat setoran dana ke target ini.
@@ -207,7 +211,8 @@ export async function fetchGoalById(userId, goalId) {
       // Memilih kolom identitas dan saldo kantong.
       .select('id, name, color, icon, has_allocation, current_balance, is_active')
       // Membatasi hanya milik pengguna ini.
-      .eq('user_id', userId),
+      .eq('user_id', userId)
+      .is('deleted_at', null),
     // Query keempat: mengambil daftar pos alokasi untuk menampilkan nama sumber alokasi.
     supabase
       // Memilih tabel allocations.
@@ -270,6 +275,7 @@ export async function fetchGoalById(userId, goalId) {
         .from('transactions')
         .select('id, title, transaction_date, notes, pocket_id, type, created_at')
         .eq('user_id', userId)
+        .is('deleted_at', null)
         .order('transaction_date', { ascending: false })
         .order('created_at', { ascending: false }),
     ]);

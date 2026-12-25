@@ -15,25 +15,29 @@ export async function fetchTransactionFormContext(userId) {
       .select('id, name, icon, color, current_balance, has_allocation, is_active')
       .eq('user_id', userId)
       .eq('is_active', true)
+      .is('deleted_at', null)
       .order('created_at', { ascending: true }),
     // Mengambil seluruh pos alokasi milik user.
     supabase
       .from('allocations')
       .select('id, pocket_id, name, balance')
       .eq('user_id', userId)
+      .is('deleted_at', null)
       .order('created_at', { ascending: true }),
     // Mengambil seluruh kategori pemasukan dan pengeluaran milik user.
     supabase
       .from('categories')
       .select('id, name, type, icon, color')
       .eq('user_id', userId)
+      .is('deleted_at', null)
       .order('name', { ascending: true }),
     // Mengambil target tabungan aktif untuk mengunci wadah pos alokasinya dari transaksi biasa.
     supabase
       .from('goals')
       .select('id, name, allocation_id, status')
       .eq('user_id', userId)
-      .eq('status', 'active'),
+      .eq('status', 'active')
+      .is('deleted_at', null),
   ]);
 
   // Melempar error jika salah satu query pendukung gagal.
@@ -144,6 +148,7 @@ export async function fetchTransactions(userId) {
       .from('transactions')
       .select('id, type, amount, title, transaction_date, category_id, pocket_id, to_pocket_id, notes, created_at')
       .eq('user_id', userId)
+      .is('deleted_at', null)
       .order('transaction_date', { ascending: false })
       .order('created_at', { ascending: false }),
     supabase
@@ -190,6 +195,7 @@ export async function fetchTransactionById(userId, transactionId) {
       .select('id, type, amount, title, transaction_date, category_id, pocket_id, to_pocket_id, notes, created_at')
       .eq('id', transactionId)
       .eq('user_id', userId)
+      .is('deleted_at', null)
       .maybeSingle(),
     supabase
       .from('pockets')

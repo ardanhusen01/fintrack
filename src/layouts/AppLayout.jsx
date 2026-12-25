@@ -18,6 +18,8 @@ import {
   Sun,
   // Ikon sasaran untuk menu Target Tabungan
   Target,
+  // Ikon tempat sampah untuk menu Tempat Sampah
+  Trash2,
   // Ikon dompet untuk menu Kantong & Alokasi
   Wallet,
 } from 'lucide-react';
@@ -123,8 +125,24 @@ export default function AppLayout() {
             ))}
           </nav>
 
-          {/* Aksi Kanan: Pengaturan, Tema, Profil, Keluar */}
+          {/* Aksi Kanan: Sampah, Pengaturan, Tema, Profil, Keluar */}
           <div className="flex shrink-0 items-center gap-1.5">
+            {/* Tombol ikon menuju halaman Tempat Sampah */}
+            <NavLink
+              to="/trash"
+              aria-label="Tempat Sampah"
+              title="Tempat Sampah"
+              className={({ isActive }) =>
+                `inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+                  isActive
+                    ? 'border-accent bg-accent text-white'
+                    : 'border-border bg-surface text-muted hover:border-accent/50 hover:text-foreground'
+                }`
+              }
+            >
+              <Trash2 size={15} />
+            </NavLink>
+
             {/* Tombol ikon menuju halaman Pengaturan */}
             <NavLink
               to="/settings"
