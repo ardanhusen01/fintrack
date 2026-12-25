@@ -85,7 +85,7 @@ export default function AppLayout() {
     // Pembungkus utama minimal setinggi layar penuh dengan warna tema aktif
     <div className="min-h-screen bg-background text-foreground">
       {/* Desktop & Mobile Top Floating Pill Dock */}
-      <div className="sticky top-3 z-40 mx-auto max-w-[1140px] px-4 sm:top-4 sm:px-6">
+      <div className="sticky top-0 z-40 mx-auto max-w-[1140px] px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6 sm:pt-[calc(1rem+env(safe-area-inset-top))] lg:top-4 lg:pt-0">
         {/* Bar navigasi berbentuk kapsul mengambang */}
         <header className="ft-dock flex items-center justify-between gap-3 rounded-full px-3 py-2 sm:px-4">
           {/* Tautan logo yang mengarahkan kembali ke halaman Beranda */}
@@ -213,7 +213,7 @@ export default function AppLayout() {
       </div>
 
       {/* Konten Utama */}
-      <main className="mx-auto w-full max-w-[1140px] px-4 pb-24 pt-6 sm:px-6 lg:pb-12">
+      <main className="mx-auto w-full max-w-[1140px] px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-6 sm:px-6 lg:pb-12">
         {/* Tempat halaman anak (Dashboard, Transaksi, dll.) dirender oleh React Router */}
         <Outlet />
       </main>
@@ -221,7 +221,7 @@ export default function AppLayout() {
       {/* Mobile Floating Bottom Dock */}
       <nav
         aria-label="Navigasi bawah"
-        className="fixed inset-x-0 bottom-3 z-40 px-3 lg:hidden"
+        className="fixed inset-x-0 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 px-3 lg:hidden"
       >
         {/* Kapsul navigasi 5 kolom khusus layar ponsel/tablet kecil */}
         <div className="ft-dock mx-auto grid max-w-md grid-cols-5 items-center rounded-full px-2 py-1.5">

@@ -4,6 +4,8 @@ import { AuthProvider } from './context/AuthContext';
 import { FeedbackProvider } from './context/FeedbackContext';
 // Mengimpor ThemeProvider agar pengaturan tema terang/gelap bisa diakses di seluruh aplikasi
 import { ThemeProvider } from './context/ThemeContext';
+// Mengimpor banner status PWA (notifikasi pembaruan & indikator offline)
+import PwaStatusBanner from './components/pwa/PwaStatusBanner';
 // Mengimpor AppRouter yang mengatur perpindahan halaman (routing) aplikasi
 import AppRouter from './router/AppRouter';
 
@@ -22,6 +24,8 @@ export default function App() {
         <FeedbackProvider>
           {/* Mengatur halaman mana yang ditampilkan sesuai URL browser */}
           <AppRouter />
+          {/* Menampilkan banner update/offline PWA ringan khusus platform web */}
+          <PwaStatusBanner />
         </FeedbackProvider>
       </ThemeProvider>
     </AuthProvider>

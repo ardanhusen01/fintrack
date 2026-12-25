@@ -1,7 +1,13 @@
+// Mengimpor hook React untuk lazy loading Landing Page agar bundle aplikasi utama tetap ringan.
+import { lazy, Suspense } from 'react';
 // Mengimpor komponen inti routing dari React Router v7.
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 // Mengimpor tiga penjaga rute (guest, wajib login, dan wajib selesai pengaturan awal).
 import { GuestRoute, OnboardingGuard, ProtectedRoute } from '../components/guards/RouteGuards';
+// Mengimpor indikator loading untuk rute yang dimuat secara lazy.
+import PageLoader from '../components/ui/PageLoader';
+// Mengimpor helper deteksi platform (siap untuk Capacitor Android di masa mendatang).
+import { isNativeApp } from '../utils/platform';
 // Mengimpor kerangka tampilan utama aplikasi (sidebar desktop + navigasi mobile).
 import AppLayout from '../layouts/AppLayout';
 // Mengimpor halaman autentikasi: Lupa Kata Sandi.
@@ -44,6 +50,9 @@ import EditTransactionPage from '../pages/transactions/EditTransactionPage';
 import TransactionDetailPage from '../pages/transactions/TransactionDetailPage';
 // Mengimpor halaman daftar riwayat Transaksi dan ekspor CSV/Excel.
 import TransactionsPage from '../pages/transactions/TransactionsPage';
+
+// Memuat Landing Page 3D secara lazy agar tidak membebani bundle halaman aplikasi utama.
+const LandingPage = lazy(() => import('../features/landing/LandingPage'));
 
 // Konfigurasi seluruh rute halaman FinTrack beserta pembungkus guard masing-masing.
 export default function AppRouter() {
@@ -107,8 +116,19 @@ export default function AppRouter() {
           </Route>
         </Route>
 
-        {/* Pengalihan alamat utama (/) langsung ke halaman Beranda. */}
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        {/* Halaman utama (/): arahkan ke Dashboard jika berjalan sebagai APK native, selain itu tampilkan Landing Page lazy. */}
+        <Route
+          path="/"
+          element={
+            isNativeApp() ? (
+              <Navigate to="/dashboard" replace />
+            ) : (
+              <Suspense fallback={<PageLoader label="Memuat FinTrack..." />}>
+                <LandingPage />
+              </Suspense>
+            )
+          }
+        />
         {/* Pengalihan seluruh alamat tidak dikenal kembali ke Beranda (guard akan mengarahkan jika belum login). */}
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>

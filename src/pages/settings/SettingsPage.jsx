@@ -19,6 +19,8 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
+// Mengimpor kartu instalasi PWA (hanya muncul di browser yang mendukung & belum standalone).
+import PwaInstallCard from '../../components/pwa/PwaInstallCard';
 // Mengimpor komponen modal konfirmasi, hapus seragam, dropdown membulat, dan modal hukum bersama.
 import ConfirmModal from '../../components/ui/ConfirmModal';
 import DeleteConfirmModal from '../../components/ui/DeleteConfirmModal';
@@ -818,6 +820,9 @@ export default function SettingsPage() {
           </div>
         </form>
       </section>
+
+      {/* Kartu Pasang PWA (otomatis tersembunyi di native app / mode standalone) */}
+      <PwaInstallCard />
 
       {/* Bagian 5: Informasi Aplikasi */}
       <section className="ft-ledger-sheet flex flex-wrap items-center justify-between gap-4 px-6 py-4 sm:px-8">

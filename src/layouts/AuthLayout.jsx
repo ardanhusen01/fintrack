@@ -1,5 +1,7 @@
-// Mengambil hook useState dari React untuk menyimpan state sementara di dalam komponen
-import { useState } from 'react';
+// Mengambil hook useEffect dan useState dari React untuk state sementara & efek animasi ringan
+import { useEffect, useState } from 'react';
+// Mengambil Framer Motion untuk animasi bar keuangan halus di panel samping desktop
+import { motion } from 'framer-motion';
 // Mengambil komponen tombol Button dari library UI HeroUI
 import { Button } from '@heroui/react';
 // Mengambil ikon-ikon yang dibutuhkan dari library lucide-react
@@ -30,57 +32,226 @@ import { evaluatePasswordStrength } from '../utils/authErrors';
 export const AUTH_INPUT_CLASS =
   'w-full rounded-xl border border-border bg-field-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60';
 
+// Kalimat ringkas untuk kotak showcase mengetik ringan di panel kiri desktop
+const AUTH_TYPING_PHRASES = [
+  'Catat pemasukan & pengeluaran dengan rapi.',
+  'Bagi saldo ke kantong sesuai kebutuhanmu.',
+  'Pantau target tabungan hingga 100% tercapai.',
+];
+
+// Kotak showcase animasi mengetik ringan (khusus desktop, hormati prefers-reduced-motion)
+function AuthTypingShowcase() {
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [phraseIdx, setPhraseIdx] = useState(0);
+  const [charCount, setCharCount] = useState(AUTH_TYPING_PHRASES[0].length);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => {
+      setReducedMotion(mq.matches);
+      if (mq.matches) {
+        setPhraseIdx(0);
+        setCharCount(AUTH_TYPING_PHRASES[0].length);
+        setIsDeleting(false);
+      }
+    };
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  useEffect(() => {
+    if (reducedMotion) return;
+    const current = AUTH_TYPING_PHRASES[phraseIdx];
+    const delay = isDeleting ? 28 : charCount === current.length ? 2100 : 48;
+
+    const timer = setTimeout(() => {
+      if (!isDeleting && charCount < current.length) {
+        setCharCount((c) => c + 1);
+      } else if (!isDeleting && charCount === current.length) {
+        setIsDeleting(true);
+      } else if (isDeleting && charCount > 0) {
+        setCharCount((c) => c - 1);
+      } else {
+        setIsDeleting(false);
+        setPhraseIdx((i) => (i + 1) % AUTH_TYPING_PHRASES.length);
+      }
+    }, delay);
+
+    return () => clearTimeout(timer);
+  }, [charCount, isDeleting, phraseIdx, reducedMotion]);
+
+  const text = reducedMotion
+    ? AUTH_TYPING_PHRASES[0]
+    : AUTH_TYPING_PHRASES[phraseIdx].slice(0, charCount);
+
+  return (
+    <div className="rounded-2xl border border-white/15 bg-white/8 px-4 py-3 text-xs text-white/90">
+      <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.12em] text-blue-200/80">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#4ADE80]" aria-hidden="true" />
+          Ringkasan FinTrack
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#16A36A]" aria-hidden="true" />
+          <span className="h-1.5 w-1.5 rounded-full bg-[#DC5252]" aria-hidden="true" />
+        </span>
+      </div>
+      <p className="mt-1.5 min-h-[1.25rem] font-medium leading-relaxed text-white">
+        {text}
+        {!reducedMotion && (
+          <span
+            aria-hidden="true"
+            className="ml-0.5 inline-block h-3.5 w-[2px] animate-pulse bg-[#60A5FA] align-middle"
+          />
+        )}
+      </p>
+    </div>
+  );
+}
+
+// Hook pembaca preferensi reduced motion untuk animasi panel samping desktop
+function usePrefersReducedMotion() {
+  const [reduced, setReduced] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setReduced(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  return reduced;
+}
+
+// Hook count-up angka halus (0 -> target) yang sinkron dengan durasi pengisian bar
+function useCountUp(target, { durationMs = 1100, delayMs = 0, reducedMotion = false, resetKey = '' }) {
+  const [value, setValue] = useState(reducedMotion ? target : 0);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      setValue(target);
+      return;
+    }
+
+    let rafId = 0;
+    let startTime = 0;
+    setValue(0);
+
+    const timer = setTimeout(() => {
+      startTime = performance.now();
+      const tick = (now) => {
+        const t = Math.min((now - startTime) / durationMs, 1);
+        const eased = 1 - Math.pow(1 - t, 3);
+        setValue(Math.round(target * eased));
+        if (t < 1) rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+    }, delayMs);
+
+    return () => {
+      clearTimeout(timer);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [target, durationMs, delayMs, reducedMotion, resetKey]);
+
+  return value;
+}
+
+function formatIdr(n) {
+  return `Rp ${Math.round(n).toLocaleString('id-ID')}`;
+}
+
+function AnimatedBarRow({ label, amount, percent, colorClass, delaySec, reducedMotion, resetKey, showPercent = false }) {
+  const animAmount = useCountUp(amount, {
+    durationMs: 1100,
+    delayMs: delaySec * 1000,
+    reducedMotion,
+    resetKey,
+  });
+  const animPercent = useCountUp(percent, {
+    durationMs: 1100,
+    delayMs: delaySec * 1000,
+    reducedMotion,
+    resetKey,
+  });
+
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2 text-white/85">
+        <span>{label}</span>
+        <span className="tabular-nums font-semibold">
+          {showPercent ? (
+            <span className="text-[#4ADE80]">{animPercent}%</span>
+          ) : (
+            formatIdr(animAmount)
+          )}
+        </span>
+      </div>
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+        <motion.div
+          key={`${resetKey}-${label}`}
+          initial={reducedMotion ? false : { scaleX: 0 }}
+          animate={{ scaleX: 1 }}
+          transition={
+            reducedMotion
+              ? { duration: 0 }
+              : { duration: 1.1, delay: delaySec, ease: [0.16, 1, 0.3, 1] }
+          }
+          style={{ width: `${percent}%`, transformOrigin: 'left' }}
+          className={`h-full rounded-full ${colorClass}`}
+        />
+      </div>
+    </div>
+  );
+}
+
 // Komponen kecil untuk menampilkan kartu ilustrasi pratinjau di panel kiri halaman akun
 function PreviewCard({ variant }) {
+  const reducedMotion = usePrefersReducedMotion();
+  const totalStructure = useCountUp(15000000, { durationMs: 1150, reducedMotion, resetKey: variant });
+  const structNeed = useCountUp(7500000, { durationMs: 1050, delayMs: 120, reducedMotion, resetKey: variant });
+  const structSave = useCountUp(5000000, { durationMs: 1050, delayMs: 240, reducedMotion, resetKey: variant });
+  const totalWealth = useCountUp(48750000, { durationMs: 1200, reducedMotion, resetKey: variant });
+
   // Jika varian kartu adalah 'structure' (dipakai di halaman Daftar)
   if (variant === 'structure') {
-    // Mengembalikan tampilan kartu contoh struktur kantong & target
     return (
-      // Kotak kartu transparan bergaya kaca buram (backdrop-blur)
       <div className="rounded-2xl border border-white/15 bg-white/8 p-5 backdrop-blur-md">
-        {/* Baris atas berisi judul kantong utama dan contoh saldonya */}
         <div className="flex items-center justify-between border-b border-white/10 pb-3">
-          {/* Kolom kiri berisi label dan nama kantong */}
           <div>
-            {/* Label kecil jenis kantong */}
             <p className="text-xs font-medium text-white/65">Kantong Utama</p>
-            {/* Contoh nama kantong */}
             <p className="mt-0.5 text-sm font-semibold text-white">Rekening Utama</p>
           </div>
-          {/* Contoh angka saldo total kantong */}
-          <p className="tabular-nums text-base font-bold text-white">Rp 15.000.000</p>
+          <p className="tabular-nums text-base font-bold text-white">
+            {formatIdr(totalStructure)}
+          </p>
         </div>
 
-        {/* Bagian bawah berisi contoh pos alokasi dan progres target */}
         <div className="mt-4 space-y-2.5 text-xs">
-          {/* Baris contoh alokasi Kebutuhan Harian */}
           <div className="flex items-center justify-between text-white/85">
-            {/* Nama pos alokasi */}
             <span>Kebutuhan Harian</span>
-            {/* Nominal pos alokasi */}
-            <span className="tabular-nums font-semibold">Rp 7.500.000</span>
+            <span className="tabular-nums font-semibold">{formatIdr(structNeed)}</span>
           </div>
-          {/* Baris contoh alokasi Tabungan Bulanan */}
           <div className="flex items-center justify-between text-white/85">
-            {/* Nama pos alokasi */}
             <span>Tabungan Bulanan</span>
-            {/* Nominal pos alokasi */}
-            <span className="tabular-nums font-semibold">Rp 5.000.000</span>
+            <span className="tabular-nums font-semibold">{formatIdr(structSave)}</span>
           </div>
-          {/* Blok contoh progres target Dana Darurat */}
           <div className="pt-1">
-            {/* Baris label target dan persentase pencapaian */}
-            <div className="mb-1.5 flex items-center justify-between text-white/90">
-              {/* Nama target tabungan */}
-              <span>Target Dana Darurat</span>
-              {/* Persentase target yang sudah terkumpul */}
-              <span className="tabular-nums font-semibold text-[#4ADE80]">62%</span>
-            </div>
-            {/* Jalur latar belakang bilah progres */}
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
-              {/* Isi bilah progres hijau sepanjang 62% */}
-              <div className="h-full w-[62%] rounded-full bg-[#16A36A]" />
-            </div>
+            <AnimatedBarRow
+              label="Target Dana Darurat"
+              amount={0}
+              percent={62}
+              colorClass="bg-[#16A36A]"
+              delaySec={0.28}
+              reducedMotion={reducedMotion}
+              resetKey={variant}
+              showPercent
+            />
           </div>
         </div>
       </div>
@@ -89,22 +260,14 @@ function PreviewCard({ variant }) {
 
   // Jika varian kartu adalah 'security' (dipakai di halaman Lupa & Atur Ulang Kata Sandi)
   if (variant === 'security') {
-    // Mengembalikan tampilan kartu informasi keamanan pemulihan akun
     return (
-      // Kotak kartu transparan bergaya kaca buram
       <div className="rounded-2xl border border-white/15 bg-white/8 p-5 backdrop-blur-md">
-        {/* Baris atas yang menyandingkan ikon perisai dan penjelasan keamanan */}
         <div className="flex items-start gap-3.5">
-          {/* Kotak kecil tempat ikon perisai hijau */}
           <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 text-[#4ADE80]">
-            {/* Ikon perisai dengan tanda centang */}
             <ShieldCheck size={20} />
           </span>
-          {/* Teks judul dan deskripsi keamanan akun */}
           <div>
-            {/* Judul kartu keamanan */}
             <p className="text-sm font-semibold text-white">Pemulihan Akun Terlindungi</p>
-            {/* Penjelasan bahwa tautan pemulihan hanya sekali pakai */}
             <p className="mt-1 text-xs leading-relaxed text-white/75">
               Tautan pemulihan hanya berlaku satu kali dan dikirimkan langsung ke alamat email
               terdaftar Anda.
@@ -112,11 +275,8 @@ function PreviewCard({ variant }) {
           </div>
         </div>
 
-        {/* Bagian bawah berisi lencana informasi tautan sekali pakai */}
         <div className="mt-4 flex flex-wrap gap-2 border-t border-white/10 pt-3.5 text-xs font-medium text-white/85">
-          {/* Lencana hijau kecil dengan ikon centang */}
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[#16A36A]/25 px-3 py-1 text-[#86EFAC]">
-            {/* Ikon centang dan teks keterangan */}
             <CheckCircle2 size={12} /> Tautan Sekali Pakai
           </span>
         </div>
@@ -126,71 +286,45 @@ function PreviewCard({ variant }) {
 
   // Varian default ('wealth'), dipakai di halaman Masuk
   return (
-    // Kotak kartu transparan berisi contoh total saldo dan pembagiannya
     <div className="rounded-2xl border border-white/15 bg-white/8 p-5 backdrop-blur-md">
-      {/* Baris label Total Saldo dan lencana status */}
       <div className="flex items-baseline justify-between">
-        {/* Label saldo */}
         <span className="text-xs font-medium text-white/70">Total Saldo</span>
-        {/* Lencana hijau penanda keuangan terorganisir */}
         <span className="rounded-full bg-[#16A36A]/25 px-2.5 py-0.5 text-[11px] font-semibold text-[#86EFAC]">
           Terorganisir
         </span>
       </div>
-      {/* Contoh nominal total saldo */}
       <p className="mt-1 tabular-nums text-2xl font-bold tracking-tight text-white">
-        Rp 48.750.000
+        {formatIdr(totalWealth)}
       </p>
 
-      {/* Daftar contoh kategori saldo lengkap dengan bilah progresnya */}
       <div className="mt-4 space-y-3 border-t border-white/10 pt-4 text-xs">
-        {/* Blok contoh Kebutuhan Harian */}
-        <div>
-          {/* Baris nama kategori dan nominal */}
-          <div className="mb-1 flex justify-between text-white/85">
-            {/* Nama kategori */}
-            <span>Kebutuhan Harian</span>
-            {/* Nominal saldo kategori */}
-            <span className="tabular-nums font-semibold">Rp 12.500.000</span>
-          </div>
-          {/* Jalur latar bilah progres */}
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
-            {/* Isi bilah progres biru sebesar 52% */}
-            <div className="h-full w-[52%] rounded-full bg-[#3B82F6]" />
-          </div>
-        </div>
-
-        {/* Blok contoh Tabungan Bulanan */}
-        <div>
-          {/* Baris nama kategori dan nominal */}
-          <div className="mb-1 flex justify-between text-white/85">
-            {/* Nama kategori */}
-            <span>Tabungan Bulanan</span>
-            {/* Nominal saldo kategori */}
-            <span className="tabular-nums font-semibold">Rp 20.000.000</span>
-          </div>
-          {/* Jalur latar bilah progres */}
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
-            {/* Isi bilah progres hijau sebesar 74% */}
-            <div className="h-full w-[74%] rounded-full bg-[#16A36A]" />
-          </div>
-        </div>
-
-        {/* Blok contoh Dana Darurat */}
-        <div>
-          {/* Baris nama kategori dan nominal */}
-          <div className="mb-1 flex justify-between text-white/85">
-            {/* Nama kategori */}
-            <span>Dana Darurat</span>
-            {/* Nominal saldo kategori */}
-            <span className="tabular-nums font-semibold">Rp 16.250.000</span>
-          </div>
-          {/* Jalur latar bilah progres */}
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
-            {/* Isi bilah progres kuning/oranye sebesar 64% */}
-            <div className="h-full w-[64%] rounded-full bg-[#F59E0B]" />
-          </div>
-        </div>
+        <AnimatedBarRow
+          label="Kebutuhan Harian"
+          amount={12500000}
+          percent={52}
+          colorClass="bg-[#3B82F6]"
+          delaySec={0.08}
+          reducedMotion={reducedMotion}
+          resetKey={variant}
+        />
+        <AnimatedBarRow
+          label="Tabungan Bulanan"
+          amount={20000000}
+          percent={74}
+          colorClass="bg-[#16A36A]"
+          delaySec={0.22}
+          reducedMotion={reducedMotion}
+          resetKey={variant}
+        />
+        <AnimatedBarRow
+          label="Dana Darurat"
+          amount={16250000}
+          percent={64}
+          colorClass="bg-[#F59E0B]"
+          delaySec={0.36}
+          reducedMotion={reducedMotion}
+          resetKey={variant}
+        />
       </div>
     </div>
   );
@@ -401,9 +535,11 @@ export default function AuthLayout({
           </div>
 
           {/* Kartu pratinjau yang hanya ditampilkan di layar desktop */}
-          <div className="hidden lg:block">
+          <div className="hidden space-y-3 lg:block">
             {/* Memanggil komponen PreviewCard sesuai prop previewVariant */}
             <PreviewCard variant={previewVariant} />
+            {/* Showcase efek mengetik ringan senada Landing Page (khusus layar lebar) */}
+            <AuthTypingShowcase />
           </div>
         </div>
 
