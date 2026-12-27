@@ -23,8 +23,9 @@ import DeleteConfirmModal from '../../components/ui/DeleteConfirmModal';
 import { getCategoryIcon, translatePocketError } from '../../constants/pocketOptions';
 // Mengimpor hook autentikasi untuk mengambil data user login dan profilnya.
 import { useAuth } from '../../context/AuthContext';
-// Mengimpor hook notifikasi toast global untuk umpan balik saat transaksi dihapus.
+// Mengimpor hook notifikasi toast global & panduan interaktif opsional.
 import { useFeedback } from '../../context/FeedbackContext';
+import { useTourOptional } from '../../context/TourContext';
 // Mengimpor fungsi database untuk menghapus, memuat detail, dan memberi label jenis transaksi.
 import {
   deleteTransaction,
@@ -48,8 +49,9 @@ export default function TransactionDetailPage() {
   const navigate = useNavigate();
   // Mengambil user yang sedang login dan profil preferensi pengguna.
   const { user, profile } = useAuth();
-  // Mengambil helper notifikasi toast global.
+  // Mengambil helper notifikasi toast global & tour context opsional.
   const { notifyTransaction, showFeedback } = useFeedback();
+  const tour = useTourOptional();
   // Menentukan format tanggal sesuai preferensi profil, default DD/MM/YYYY.
   const dateFormat = profile?.date_format || 'DD/MM/YYYY';
 
@@ -104,6 +106,7 @@ export default function TransactionDetailPage() {
     setErrorMessage('');
     try {
       await softDeleteTransaction(tx.id);
+      tour?.notifyPracticeTxDeleted(tx.id, 'soft');
       showFeedback({
         title: 'Transaksi dipindahkan ke Sampah',
         description: `"${tx.title}" disimpan 30 hari & saldo terkait telah dikembalikan.`,
@@ -112,6 +115,7 @@ export default function TransactionDetailPage() {
         onAction: async () => {
           try {
             await restoreTransaction(tx.id);
+            tour?.notifyPracticeTxRestored(tx.id);
             showFeedback({ title: 'Transaksi dipulihkan', variant: 'success' });
           } catch (err) {
             showFeedback({
@@ -138,6 +142,7 @@ export default function TransactionDetailPage() {
     setErrorMessage('');
     try {
       await deleteTransaction(tx.id);
+      tour?.notifyPracticeTxDeleted(tx.id, 'permanent');
       notifyTransaction({
         action: 'delete',
         type: tx.type,
@@ -349,6 +354,7 @@ export default function TransactionDetailPage() {
         <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-border px-6 py-4 sm:px-8">
           {/* Tombol merah lembut untuk membuka modal konfirmasi hapus. */}
           <Button
+            data-tour="tx-delete-btn"
             variant="danger-soft"
             className="rounded-full px-5 font-semibold"
             onPress={() => setConfirmDeleteOpen(true)}

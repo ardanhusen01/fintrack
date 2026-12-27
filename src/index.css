@@ -411,3 +411,224 @@
     transform: translateY(-8px) scale(0.97);
   }
 }
+
+/* ==========================================================================
+   Standarisasi iOS Safari / WebKit untuk Input Tanggal, Waktu, & Safe-Area Modal
+   ========================================================================== */
+input[type="date"],
+input[type="month"],
+input[type="time"],
+input[type="datetime-local"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 2.75rem;
+  min-height: 44px;
+  box-sizing: border-box;
+  line-height: 1.25;
+}
+
+input[type="date"]::-webkit-date-and-time-value,
+input[type="month"]::-webkit-date-and-time-value,
+input[type="time"]::-webkit-date-and-time-value,
+input[type="datetime-local"]::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 1.25rem;
+  display: inline-flex;
+  align-items: center;
+}
+
+input[type="date"]::-webkit-datetime-edit,
+input[type="month"]::-webkit-datetime-edit,
+input[type="time"]::-webkit-datetime-edit,
+input[type="datetime-local"]::-webkit-datetime-edit {
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="month"]::-webkit-calendar-picker-indicator,
+input[type="time"]::-webkit-calendar-picker-indicator,
+input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  opacity: 0.72;
+  cursor: pointer;
+}
+
+/* Jarak aman notch & home indicator saat modal terbuka di PWA iOS standalone (BEM HeroUI v3) */
+@supports (padding: env(safe-area-inset-top)) {
+  .modal__backdrop,
+  .modal__container {
+    padding-top: max(1rem, env(safe-area-inset-top));
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+}
+
+/* ==========================================================================
+   Animasi ringan Panduan Interaktif FinTrack (hormati prefers-reduced-motion)
+   ========================================================================== */
+@keyframes ftTourPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.30);
+  }
+  50% {
+    box-shadow: 0 0 0 11px rgba(251, 191, 36, 0.08);
+  }
+}
+
+@keyframes ftTourBounceUp {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(6px); }
+}
+
+@keyframes ftTourBounceDown {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+.ft-tour-pulse {
+  animation: ftTourPulse 1.5s ease-in-out infinite;
+}
+
+.ft-tour-arrow-up {
+  animation: ftTourBounceUp 1s ease-in-out infinite;
+}
+
+.ft-tour-arrow-down {
+  animation: ftTourBounceDown 1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ft-tour-pulse,
+  .ft-tour-arrow-up,
+  .ft-tour-arrow-down {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   Landing Page Hero — Responsif Tinggi Layar (Tablet Landscape & Laptop Pendek)
+   ========================================================================== */
+/* Lapisan background & Canvas 3D selalu penuh layar fisik (cegah garis potong bawah di tablet) */
+.ft-hero-bg {
+  height: 100vh;
+  height: 100lvh;
+  width: 100%;
+}
+
+/* Lapisan UI Hero (kartu teks + CTA) mengikuti tinggi layar aktif yang terlihat */
+.ft-hero-sticky {
+  height: 100vh;
+  height: 100svh;
+  height: 100dvh;
+}
+
+.ft-hero-overlay {
+  padding-top: calc(5.5rem + env(safe-area-inset-top, 0px));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+}
+
+.ft-hero-card {
+  padding: 1.25rem;
+}
+
+@media (min-width: 640px) {
+  .ft-hero-card {
+    padding: 1.5rem;
+  }
+}
+
+.ft-hero-title {
+  margin-top: 1rem;
+  font-size: clamp(1.65rem, 4.2vw, 2.85rem);
+  line-height: 1.12;
+}
+
+.ft-hero-desc {
+  margin-top: 0.75rem;
+  font-size: clamp(0.875rem, 1.3vw, 1rem);
+}
+
+.ft-hero-actions {
+  margin-top: 1.5rem;
+}
+
+.ft-hero-btn {
+  height: 2.5rem;
+}
+
+.ft-hero-tips {
+  margin-top: 1rem;
+  font-size: 0.75rem;
+}
+
+/* Layar laptop pendek / tablet landscape sedang (<= 780px) */
+@media (max-height: 780px) {
+  .ft-hero-overlay {
+    padding-top: calc(4.75rem + env(safe-area-inset-top, 0px));
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  }
+  .ft-hero-card {
+    padding: 1.125rem 1.375rem;
+  }
+  .ft-hero-title {
+    margin-top: 0.65rem;
+    font-size: clamp(1.5rem, 3.3vw, 2.25rem);
+    line-height: 1.1;
+  }
+  .ft-hero-desc {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+  .ft-hero-actions {
+    margin-top: 1rem;
+  }
+  .ft-hero-tips {
+    margin-top: 0.65rem;
+    font-size: 0.7rem;
+  }
+}
+
+/* Tablet landscape sangat pendek / browser chrome aktif (<= 660px) */
+@media (max-height: 660px) {
+  .ft-hero-overlay {
+    padding-top: calc(4.25rem + env(safe-area-inset-top, 0px));
+    padding-bottom: max(0.65rem, env(safe-area-inset-bottom, 0px));
+  }
+  .ft-hero-card {
+    padding: 0.9rem 1.2rem;
+    max-width: 28rem;
+  }
+  .ft-hero-badge {
+    padding: 0.2rem 0.65rem;
+    font-size: 0.6875rem;
+  }
+  .ft-hero-title {
+    margin-top: 0.5rem;
+    font-size: clamp(1.3rem, 2.8vw, 1.85rem);
+    line-height: 1.1;
+  }
+  .ft-hero-desc {
+    margin-top: 0.4rem;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+  .ft-hero-actions {
+    margin-top: 0.75rem;
+    gap: 0.5rem;
+  }
+  .ft-hero-btn {
+    height: 2.25rem;
+    padding-left: 0.95rem;
+    padding-right: 0.95rem;
+    font-size: 0.8125rem;
+  }
+  .ft-hero-tips {
+    margin-top: 0.5rem;
+    font-size: 0.6875rem;
+  }
+}

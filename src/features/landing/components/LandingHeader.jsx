@@ -1,7 +1,8 @@
 import { motion } from 'framer-motion';
-import { ArrowRight, Moon, Sun, Wallet } from 'lucide-react';
+import { ArrowRight, Moon, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import BrandLogo from '../../../components/common/BrandLogo';
 import { useAuth } from '../../../context/AuthContext';
 import { useTheme } from '../../../context/ThemeContext';
 
@@ -85,12 +86,10 @@ export default function LandingHeader() {
         <a
           href="#hero"
           onClick={(e) => handleNavClick(e, 'hero')}
-          className="flex items-center gap-2.5 text-sm font-semibold tracking-tight text-[var(--foreground)]"
+          aria-label="FinTrack — kembali ke atas"
+          className="inline-flex items-center"
         >
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#142B4A] text-white shadow-sm">
-            <Wallet className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <span className="text-base font-bold">FinTrack</span>
+          <BrandLogo size="sm" />
         </a>
 
         <div className="hidden items-center gap-1 text-sm md:flex">

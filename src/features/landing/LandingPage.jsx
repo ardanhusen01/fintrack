@@ -72,7 +72,9 @@ export default function LandingPage() {
       lastScrollTimeRef.current = performance.now();
 
       const rect = trackEl.getBoundingClientRect();
-      const scrollable = Math.max(rect.height - window.innerHeight, 1);
+      // Gunakan tinggi stabil viewport (visualViewport / innerHeight) agar progress tidak melompat saat address bar menyusut.
+      const vh = window.visualViewport?.height || window.innerHeight;
+      const scrollable = Math.max(rect.height - vh, 1);
       const trackProgress = Math.min(Math.max(-rect.top / scrollable, 0), 1);
 
       // 0..0.32 diam di over-the-shoulder, 0.32..0.88 zoom melengkung masuk ke Laptop_Screen
@@ -80,7 +82,8 @@ export default function LandingPage() {
       zoomProgressRef.current = zoomNorm;
       isZoomedRef.current = zoomNorm > 0.45;
 
-      const heroOp = Math.min(Math.max(1 - (trackProgress - 0.1) / 0.22, 0), 1);
+      // Grace zone 0..0.18 solid agar kartu hero tidak keburu hilang saat address bar menyusut; selesai pudar di 0.34.
+      const heroOp = Math.min(Math.max(1 - (trackProgress - 0.18) / 0.16, 0), 1);
       if (heroOverlayRef.current) {
         heroOverlayRef.current.style.opacity = String(heroOp);
         heroOverlayRef.current.style.visibility = heroOp <= 0.01 ? 'hidden' : 'visible';
@@ -117,9 +120,11 @@ export default function LandingPage() {
     updateScroll();
     window.addEventListener('scroll', updateScroll, { passive: true });
     window.addEventListener('resize', updateScroll, { passive: true });
+    window.visualViewport?.addEventListener('resize', updateScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', updateScroll);
       window.removeEventListener('resize', updateScroll);
+      window.visualViewport?.removeEventListener('resize', updateScroll);
     };
   }, [isDark]);
 
@@ -146,70 +151,70 @@ export default function LandingPage() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="relative min-h-screen overflow-x-clip text-[var(--foreground)]">
-        {/* Latar gradien polos bersih */}
+        {/* Latar gradien penuh 100lvh (bebas celah bawah saat address bar tablet menyusut) */}
         <div
           aria-hidden="true"
           style={backdropStyle}
-          className="fixed inset-0 -z-30 transition-colors duration-300"
+          className="ft-hero-bg fixed inset-x-0 top-0 -z-30 transition-colors duration-300"
+        />
+
+        {/* Lapisan Kanvas WebGL dipisah dari sticky box → selalu penuh 100lvh tanpa garis potong gelap */}
+        <div ref={canvasWrapRef} className="ft-hero-bg fixed inset-x-0 top-0 z-0">
+          <LandingCanvas
+            isDark={isDark}
+            reducedMotion={reducedMotion}
+            zoomProgressRef={zoomProgressRef}
+            isZoomedRef={isZoomedRef}
+            isPaused={isCanvasPaused}
+            isMobile={isMobile}
+            lastScrollTimeRef={lastScrollTimeRef}
+          />
+        </div>
+
+        {/* Scrim kontras lembut di belakang area teks hero (memudar habis saat mulai scroll) */}
+        <div
+          ref={heroScrimRef}
+          aria-hidden="true"
+          style={heroScrimStyle}
+          className="ft-hero-bg pointer-events-none fixed inset-x-0 top-0 z-[5]"
         />
 
         {/* Header semi-solid tanpa backdrop-blur berat */}
         <LandingHeader />
 
-        {/* Zona Sticky Hero 3D + Zoom Melengkung Masuk ke Layar Laptop */}
-        <section id="hero" ref={heroTrackRef} className="relative h-[210vh]">
-          <div className="sticky top-0 h-screen w-full overflow-hidden">
-            {/* Kanvas WebGL — otomatis visibility:hidden + frameloop="demand" saat zoom selesai */}
-            <div ref={canvasWrapRef} className="absolute inset-0">
-              <LandingCanvas
-                isDark={isDark}
-                reducedMotion={reducedMotion}
-                zoomProgressRef={zoomProgressRef}
-                isZoomedRef={isZoomedRef}
-                isPaused={isCanvasPaused}
-                isMobile={isMobile}
-                lastScrollTimeRef={lastScrollTimeRef}
-              />
-            </div>
-
-            {/* Scrim kontras lembut di belakang area teks hero (memudar habis saat mulai scroll) */}
-            <div
-              ref={heroScrimRef}
-              aria-hidden="true"
-              style={heroScrimStyle}
-              className="pointer-events-none absolute inset-0 z-[5]"
-            />
-
-            {/* Overlay teks Hero: kiri-tengah di desktop, atas di HP portrait */}
+        {/* Zona Sticky UI Hero (hanya kartu teks — 100dvh aman di atas nav sistem tablet) */}
+        <section id="hero" ref={heroTrackRef} className="pointer-events-none relative z-10 h-[210vh]">
+          <div className="ft-hero-sticky sticky top-0 w-full">
+            {/* Overlay teks Hero: kiri-tengah di desktop, adaptif tinggi layar (tablet landscape & laptop pendek) */}
             <div
               ref={heroOverlayRef}
-              className="pointer-events-none relative z-10 mx-auto flex h-full max-w-6xl items-start px-4 pt-24 sm:px-6 md:items-center md:pt-16"
+              className="ft-hero-overlay pointer-events-none relative z-10 mx-auto flex h-full max-w-6xl items-start px-4 sm:px-6 md:items-center"
             >
               <motion.div
                 initial={reducedMotion ? false : { opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-                className="pointer-events-auto w-full max-w-md rounded-2xl border border-[#142B4A]/12 bg-white/62 p-5 shadow-[0_12px_36px_-22px_rgba(20,43,74,0.28)] dark:border-white/15 dark:bg-[#0B1220]/62 sm:p-6 md:max-w-lg"
+                className="ft-hero-card pointer-events-auto w-full max-w-md rounded-2xl border border-[#142B4A]/12 bg-white/62 shadow-[0_12px_36px_-22px_rgba(20,43,74,0.28)] dark:border-white/15 dark:bg-[#0B1220]/62 md:max-w-lg"
               >
-                <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--muted)]">
+                <span className="ft-hero-badge inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--muted)]">
                   <span className="h-2 w-2 rounded-full bg-[#16A36A]" aria-hidden="true" />
                   Pengelola Keuangan Pribadi
                 </span>
 
-                <h1 className="mt-4 text-3xl font-bold leading-tight tracking-tight text-[var(--foreground)] sm:text-5xl sm:leading-[1.12]">
+                <h1 className="ft-hero-title font-bold tracking-tight text-[var(--foreground)]">
                   Atur arus kas dengan tenang, dari kantong hingga laporan.
                 </h1>
 
-                <p className="mt-3 text-sm leading-relaxed text-[var(--muted)] sm:text-base">
+                <p className="ft-hero-desc leading-relaxed text-[var(--muted)]">
                   Alokasikan saldo ke kantong, catat pemasukan & pengeluaran harian, pantau target
                   tabungan, dan ekspor laporan PDF rapi.
                 </p>
 
-                <div className="mt-6 flex flex-wrap items-center gap-2.5">
+                <div className="ft-hero-actions flex flex-wrap items-center gap-2.5">
                   {/* CTA Utama dengan shimmer & panah halus berkala (~3.8s) */}
                   <Link
                     to={appTarget}
-                    className="group relative inline-flex h-10 items-center gap-2 overflow-hidden rounded-xl bg-[#142B4A] px-5 text-sm font-semibold text-white shadow-[0_8px_22px_-10px_rgba(20,43,74,0.65)] transition-all duration-200 hover:scale-[1.015] hover:bg-[#1E3A5F] hover:shadow-[0_12px_26px_-10px_rgba(37,99,235,0.55)] active:scale-[0.99] dark:bg-[#2563EB] dark:shadow-[0_8px_22px_-10px_rgba(37,99,235,0.75)] dark:hover:bg-[#1D4ED8]"
+                    className="ft-hero-btn group relative inline-flex items-center gap-2 overflow-hidden rounded-xl bg-[#142B4A] px-5 text-sm font-semibold text-white shadow-[0_8px_22px_-10px_rgba(20,43,74,0.65)] transition-all duration-200 hover:scale-[1.015] hover:bg-[#1E3A5F] hover:shadow-[0_12px_26px_-10px_rgba(37,99,235,0.55)] active:scale-[0.99] dark:bg-[#2563EB] dark:shadow-[0_8px_22px_-10px_rgba(37,99,235,0.75)] dark:hover:bg-[#1D4ED8]"
                   >
                     {!reducedMotion && (
                       <motion.span
@@ -240,7 +245,7 @@ export default function LandingPage() {
                         window.scrollTo({ top, behavior: 'smooth' });
                       }
                     }}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 px-4 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-secondary)]"
+                    className="ft-hero-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 px-4 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-secondary)]"
                   >
                     <span>Gulir ke bawah</span>
                     <motion.span
@@ -254,8 +259,8 @@ export default function LandingPage() {
                 </div>
 
                 {!reducedMotion && (
-                  <p className="mt-4 hidden items-center gap-1.5 text-xs text-[var(--muted)] md:inline-flex">
-                    <Coffee className="h-3.5 w-3.5" aria-hidden="true" />
+                  <p className="ft-hero-tips hidden items-center gap-1.5 text-[var(--muted)] md:inline-flex">
+                    <Coffee className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Tips: klik mug kopi di meja atau scroll untuk masuk ke layar laptop.</span>
                   </p>
                 )}

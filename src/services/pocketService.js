@@ -344,8 +344,59 @@ export async function updatePocket(userId, pocketId, payload) {
   return data;
 }
 
+// Mengambil daftar Target Tabungan aktif yang terhubung ke sebuah kantong beserta nominal wadahnya.
+export async function getLinkedActiveGoalsForPocket(userId, pocketId) {
+  const [pocketRes, allocsRes, goalsRes] = await Promise.all([
+    supabase
+      .from('pockets')
+      .select('id, current_balance')
+      .eq('id', pocketId)
+      .eq('user_id', userId)
+      .is('deleted_at', null)
+      .maybeSingle(),
+    supabase
+      .from('allocations')
+      .select('id, name, balance')
+      .eq('pocket_id', pocketId)
+      .eq('user_id', userId)
+      .is('deleted_at', null),
+    supabase
+      .from('goals')
+      .select('id, name, allocation_id, current_amount, target_amount, status')
+      .eq('pocket_id', pocketId)
+      .eq('user_id', userId)
+      .eq('status', 'active')
+      .is('deleted_at', null),
+  ]);
+
+  if (pocketRes.error) throw pocketRes.error;
+  if (allocsRes.error) throw allocsRes.error;
+  if (goalsRes.error) throw goalsRes.error;
+
+  const allocMap = new Map((allocsRes.data || []).map((a) => [a.id, a]));
+  const pocketBalance = Number(pocketRes.data?.current_balance) || 0;
+
+  return (goalsRes.data || []).map((goal) => {
+    const alloc = goal.allocation_id ? allocMap.get(goal.allocation_id) : null;
+    const amount = alloc ? Number(alloc.balance) || 0 : pocketBalance;
+    return {
+      id: goal.id,
+      name: goal.name,
+      allocation_id: goal.allocation_id,
+      allocationName: alloc?.name || null,
+      amount,
+      targetAmount: Number(goal.target_amount) || 0,
+    };
+  });
+}
+
 // Mengaktifkan atau menonaktifkan sebuah kantong dengan aturan keamanan bisnis.
-export async function togglePocketActive(userId, pocketId, nextActive) {
+export async function togglePocketActive(
+  userId,
+  pocketId,
+  nextActive,
+  { allowWithActiveGoals = false } = {}
+) {
   // Saat hendak menonaktifkan kantong, lakukan pemeriksaan keamanan terlebih dahulu.
   if (!nextActive) {
     // Mengecek jumlah kantong aktif tersisa dan target tabungan aktif di kantong ini secara paralel.
@@ -376,10 +427,10 @@ export async function togglePocketActive(userId, pocketId, nextActive) {
       throw new Error('Minimal harus tersisa 1 kantong aktif di dalam akun Anda.');
     }
 
-    // Melarang penonaktifan jika kantong masih menaungi target tabungan aktif.
-    if ((activeGoalsRes.count ?? 0) > 0) {
+    // Jika masih ada target aktif dan belum dikonfirmasi eksplisit oleh pengguna, hentikan dulu.
+    if ((activeGoalsRes.count ?? 0) > 0 && !allowWithActiveGoals) {
       throw new Error(
-        'Kantong tidak dapat dinonaktifkan karena masih terhubung dengan target tabungan aktif.'
+        'Kantong ini masih terhubung dengan target tabungan aktif. Harap konfirmasi terlebih dahulu.'
       );
     }
   }
@@ -402,6 +453,17 @@ export async function togglePocketActive(userId, pocketId, nextActive) {
   // Melempar error jika gagal memperbarui.
   if (error) throw error;
   // Mengembalikan data kantong yang sudah diperbarui.
+  return data;
+}
+
+// Memperbarui Saldo Awal Kantong secara atomik via RPC tanpa membuat transaksi palsu.
+export async function updatePocketOpeningBalance(pocketId, newOpeningBalance, allocationId = null) {
+  const { data, error } = await supabase.rpc('update_pocket_opening_balance', {
+    p_pocket_id: pocketId,
+    p_new_opening_balance: newOpeningBalance,
+    p_allocation_id: allocationId || null,
+  });
+  if (error) throw error;
   return data;
 }
 

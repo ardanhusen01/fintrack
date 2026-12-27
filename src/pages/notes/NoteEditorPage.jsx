@@ -226,8 +226,8 @@ export default function NoteEditorPage() {
       name: item.name,
       // Jenis item.
       type: item.type,
-      // Nominal dibulatkan dan diberi pemisah ribuan titik.
-      amountInput: formatThousandInput(Math.round(Number(item.amount))),
+      // Nominal diformat ribuan + desimal koma (preservasi desimal 2 digit).
+      amountInput: formatThousandInput(Number(item.amount)),
       // Tanggal item.
       item_date: item.item_date,
       // ID kategori (kosong jika tidak ada).
@@ -742,10 +742,10 @@ export default function NoteEditorPage() {
                   )}
                 </div>
 
-                {/* Baris dua kolom: Nominal dan Tanggal item */}
-                <div className="grid grid-cols-2 gap-3">
+                {/* Baris responsif: 1 kolom di HP (< sm), 2 kolom sejajar di tablet/desktop (min-w-0 cegah overflow iOS). */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {/* Input nominal item berformat titik ribuan */}
-                  <div className="space-y-1">
+                  <div className="min-w-0 space-y-1">
                     {/* Label input nominal item */}
                     <label htmlFor="item-amount" className="text-xs font-semibold text-foreground">
                       Nominal (Rp)
@@ -754,13 +754,13 @@ export default function NoteEditorPage() {
                     <input
                       id="item-amount"
                       type="text"
-                      inputMode="numeric"
+                      inputMode="decimal"
                       value={itemForm.amountInput}
                       onChange={(e) => {
-                        // Format angka dengan pemisah ribuan otomatis.
+                        // Format angka ribuan + maks 2 digit desimal.
                         setItemForm((prev) => ({
                           ...prev,
-                          amountInput: formatThousandInput(e.target.value),
+                          amountInput: formatThousandInput(e.target.value, prev.amountInput),
                         }));
                         // Hapus error validasi nominal item.
                         setItemErrors((prev) => ({ ...prev, amount: '' }));
@@ -777,7 +777,7 @@ export default function NoteEditorPage() {
                   </div>
 
                   {/* Input tanggal kejadian item */}
-                  <div className="space-y-1">
+                  <div className="min-w-0 space-y-1">
                     {/* Label tanggal kejadian item */}
                     <label htmlFor="item-date" className="text-xs font-semibold text-foreground">
                       Tanggal

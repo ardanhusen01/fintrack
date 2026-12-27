@@ -22,11 +22,11 @@ import OnboardingLayout from '../../layouts/OnboardingLayout';
 // Mengambil klien Supabase untuk membaca data kantong/alokasi dan menyimpan lewat RPC
 import { supabase } from '../../lib/supabaseClient';
 // Mengambil helper pemformat mata uang Rupiah dan pengubah teks nominal ke angka
-import { formatCurrency, parseCurrencyInput } from '../../utils/formatters';
+import { formatCurrency, parseCurrencyInput, roundCurrency, sumCurrencies } from '../../utils/formatters';
 
-// Class Tailwind standar untuk kotak input baris alokasi
+// Class Tailwind standar untuk kotak input baris alokasi (min-h 44px & text-base di mobile cegah auto-zoom iOS).
 const INPUT_CLASS =
-  'w-full rounded-xl border border-border bg-field-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60';
+  'min-h-[44px] w-full min-w-0 rounded-xl border border-border bg-field-background px-3.5 py-2.5 text-base sm:text-sm text-foreground placeholder:text-muted transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60';
 
 // Class tambahan warna merah untuk menandai input yang gagal validasi
 const INPUT_ERROR_CLASS =
@@ -135,7 +135,7 @@ export default function InitialAllocationPage() {
               // Nominal tersimpan diformat dengan titik ribuan
               amountInput:
                 item.balance !== null && item.balance !== undefined
-                  ? formatThousandInput(Math.round(Number(item.balance)))
+                  ? formatThousandInput(Number(item.balance))
                   : '',
             }))
           );
@@ -156,17 +156,17 @@ export default function InitialAllocationPage() {
     };
   }, [pocketId, user?.id, navigate]);
 
-  // Mengambil angka saldo total kantong (0 jika data belum termuat)
-  const pocketBalance = Number(pocket?.current_balance || 0);
+  // Mengambil angka saldo total kantong (dibulatkan aman ke 2 desimal)
+  const pocketBalance = roundCurrency(pocket?.current_balance || 0);
 
-  // Menghitung total nominal seluruh baris alokasi dan mengingat hasilnya dengan useMemo
+  // Menghitung total nominal seluruh baris alokasi dalam satuan sen (bebas bug floating-point)
   const totalAllocated = useMemo(
-    () => rows.reduce((sum, row) => sum + parseCurrencyInput(row.amountInput), 0),
+    () => sumCurrencies(rows.map((row) => parseCurrencyInput(row.amountInput))),
     [rows]
   );
 
   // Menghitung sisa dana kantong yang belum dialokasikan (harus 0 agar bisa disimpan)
-  const remaining = pocketBalance - totalAllocated;
+  const remaining = roundCurrency(pocketBalance - totalAllocated);
 
   // Fungsi untuk memperbarui isi nama atau nominal pada satu baris tertentu
   const updateRow = (key, field, value) => {
@@ -533,10 +533,10 @@ export default function InitialAllocationPage() {
                           {/* Input angka nominal yang otomatis diformat titik ribuan */}
                           <input
                             type="text"
-                            inputMode="numeric"
+                            inputMode="decimal"
                             value={row.amountInput}
                             onChange={(e) =>
-                              updateRow(row.key, 'amountInput', formatThousandInput(e.target.value))
+                              updateRow(row.key, 'amountInput', formatThousandInput(e.target.value, row.amountInput))
                             }
                             placeholder="0"
                             aria-label={`Nominal pos alokasi ${index + 1}`}

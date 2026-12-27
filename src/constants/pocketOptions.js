@@ -133,17 +133,53 @@ export const POCKET_COLOR_OPTIONS = [
   { value: '#64748B', label: 'Abu Netral' },
 ];
 
-// Memformat ketikan angka mentah menjadi format ribuan Indonesia (contoh: 15000000 -> 15.000.000).
-export function formatThousandInput(rawValue) {
-  // Menghapus semua karakter selain angka 0-9.
-  const digitsOnly = String(rawValue ?? '').replace(/\D/g, '');
-  // Jika belum ada angka yang diketik, kembalikan string kosong.
-  if (!digitsOnly) return '';
+// Memformat input nominal dengan pemisah ribuan (.) dan desimal koma (,) maks 2 digit.
+// Aman untuk keyboard desktop, iOS, & Android (menerima ',' maupun '.' sebagai desimal).
+export function formatThousandInput(rawValue, prevValue = '') {
+  if (rawValue === null || rawValue === undefined || rawValue === '') return '';
 
-  // Menghapus angka nol berlebih di depan (mis. 0050 -> 50, tetapi 0 tetap 0).
-  const trimmedLeadingZeros = digitsOnly.replace(/^0+(?=\d)/, '');
-  // Menyisipkan titik setiap 3 digit dari kanan.
-  return trimmedLeadingZeros.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  // Jika input sudah berupa number JS (mis. pre-fill dari database numeric(14,2))
+  if (typeof rawValue === 'number') {
+    if (!Number.isFinite(rawValue)) return '';
+    const rounded = Math.round(rawValue * 100) / 100;
+    const [intRaw, fracRaw = ''] = Math.abs(rounded).toString().split('.');
+    const intFormatted = intRaw.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return fracRaw ? `${intFormatted},${fracRaw.slice(0, 2)}` : intFormatted;
+  }
+
+  const str = String(rawValue);
+  const cleaned = str.replace(/[^0-9.,]/g, '');
+  if (!cleaned) return '';
+
+  const isDeleting = typeof prevValue === 'string' && prevValue.length > 0 && str.length < prevValue.length;
+  let intDigits = '';
+  let fracDigits = '';
+  let hasDecimal = false;
+
+  if (cleaned.includes(',')) {
+    hasDecimal = true;
+    const firstComma = cleaned.indexOf(',');
+    intDigits = cleaned.slice(0, firstComma).replace(/\D/g, '');
+    fracDigits = cleaned.slice(firstComma + 1).replace(/\D/g, '').slice(0, 2);
+  } else if (cleaned.endsWith('.')) {
+    // User baru menekan tombol '.' di keyboard mobile EN → mulai mode desimal.
+    hasDecimal = true;
+    intDigits = cleaned.slice(0, -1).replace(/\D/g, '');
+  } else if (!isDeleting && /\.\d{1,2}$/.test(cleaned)) {
+    // Tempelen / ketikan desimal dengan titik (mis. "12500.5" atau "1.000.25").
+    hasDecimal = true;
+    const lastDot = cleaned.lastIndexOf('.');
+    intDigits = cleaned.slice(0, lastDot).replace(/\D/g, '');
+    fracDigits = cleaned.slice(lastDot + 1).replace(/\D/g, '').slice(0, 2);
+  } else {
+    // Semua titik adalah pemisah ribuan (termasuk saat backspace "10.000" -> "1.000").
+    intDigits = cleaned.replace(/\D/g, '');
+  }
+
+  if (!intDigits && !hasDecimal) return '';
+  const trimmedInt = (intDigits || '0').replace(/^0+(?=\d)/, '');
+  const formattedInt = trimmedInt.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return hasDecimal ? `${formattedInt},${fracDigits}` : formattedInt;
 }
 
 // Menerjemahkan pesan error database Supabase/PostgreSQL ke Bahasa Indonesia yang mudah dipahami.

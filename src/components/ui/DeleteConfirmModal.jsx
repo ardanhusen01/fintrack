@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Button, Modal } from '@heroui/react';
 import { AlertTriangle, RotateCcw, Trash2 } from 'lucide-react';
 import { formatCurrency, formatDate } from '../../utils/formatters';
+import { useTourOptional } from '../../context/TourContext';
 
 const HIDE_BALANCE_KEY = 'fintrack-hide-balance';
 
@@ -32,6 +33,8 @@ export default function DeleteConfirmModal({
   // 'soft' = Pindahkan ke Sampah (default), 'permanent' = Hapus Permanen (wajib centang konfirmasi).
   const [mode, setMode] = useState('soft');
   const [acknowledged, setAcknowledged] = useState(false);
+  const tour = useTourOptional();
+  const isTourLock = Boolean(tour?.stepId === 'practice_delete');
 
   // Reset pilihan ke opsi aman setiap kali modal dibuka ulang.
   useEffect(() => {
@@ -63,6 +66,7 @@ export default function DeleteConfirmModal({
   return (
     <Modal.Backdrop
       isOpen={Boolean(isOpen)}
+      isDismissable={!isTourLock}
       onOpenChange={(open) => {
         if (!open && !isLoading) onClose?.();
       }}

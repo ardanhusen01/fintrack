@@ -29,6 +29,9 @@ import BrandLogo from '../components/ui/BrandLogo';
 import { useAuth } from '../context/AuthContext';
 // Mengambil hook useTheme untuk membaca dan mengganti tema terang/gelap
 import { useTheme } from '../context/ThemeContext';
+// Mengambil provider & overlay panduan interaktif FinTrack (hanya aktif di area terautentikasi)
+import { TourProvider } from '../context/TourContext';
+import InteractiveTourOverlay from '../components/tour/InteractiveTourOverlay';
 
 // Daftar menu utama yang dipakai di navigasi atas (desktop) dan dock bawah (mobile)
 const NAV_ITEMS = [
@@ -82,8 +85,9 @@ export default function AppLayout() {
 
   // Mengembalikan struktur halaman utama: header atas, konten (Outlet), dan dock bawah mobile
   return (
-    // Pembungkus utama minimal setinggi layar penuh dengan warna tema aktif
-    <div className="min-h-screen bg-background text-foreground">
+    <TourProvider>
+      {/* Pembungkus utama minimal setinggi layar penuh dengan warna tema aktif */}
+      <div className="min-h-screen bg-background text-foreground">
       {/* Desktop & Mobile Top Floating Pill Dock */}
       <div className="sticky top-0 z-40 mx-auto max-w-[1140px] px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6 sm:pt-[calc(1rem+env(safe-area-inset-top))] lg:top-4 lg:pt-0">
         {/* Bar navigasi berbentuk kapsul mengambang */}
@@ -109,6 +113,7 @@ export default function AppLayout() {
               <NavLink
                 key={to}
                 to={to}
+                data-tour={to === '/pockets' ? 'nav-pockets' : undefined}
                 className={({ isActive }) =>
                   `inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                     isActive
@@ -130,6 +135,7 @@ export default function AppLayout() {
             {/* Tombol ikon menuju halaman Tempat Sampah */}
             <NavLink
               to="/trash"
+              data-tour="nav-trash"
               aria-label="Tempat Sampah"
               title="Tempat Sampah"
               className={({ isActive }) =>
@@ -146,6 +152,7 @@ export default function AppLayout() {
             {/* Tombol ikon menuju halaman Pengaturan */}
             <NavLink
               to="/settings"
+              data-tour="nav-settings"
               aria-label="Pengaturan"
               title="Pengaturan"
               className={({ isActive }) =>
@@ -231,6 +238,7 @@ export default function AppLayout() {
             <NavLink
               key={to}
               to={to}
+              data-tour={to === '/pockets' ? 'nav-pockets' : undefined}
               className={({ isActive }) =>
                 `flex flex-col items-center gap-0.5 rounded-full py-1.5 text-[10px] font-semibold transition-colors ${
                   isActive ? 'bg-accent text-white' : 'text-muted hover:text-foreground'
@@ -246,5 +254,7 @@ export default function AppLayout() {
         </div>
       </nav>
     </div>
+    <InteractiveTourOverlay />
+    </TourProvider>
   );
 }

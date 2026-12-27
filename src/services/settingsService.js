@@ -1,48 +1,45 @@
 // Mengimpor koneksi database dan penyimpanan Supabase tunggal aplikasi FinTrack.
 import { supabase } from '../lib/supabaseClient';
-
-// Ukuran maksimum foto profil yang diizinkan (2 MB dalam byte).
-const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
-// Daftar tipe MIME gambar yang diperbolehkan untuk foto profil.
-const ALLOWED_AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+// Mengimpor kompresor gambar ringan berbasis <canvas> bawaan browser.
+import { compressImageFile } from '../utils/imageCompressor';
 
 // Memeriksa ketersediaan username melalui fungsi RPC public.is_username_available.
 export async function checkUsernameAvailable(username) {
-  // Memanggil RPC agar pengecekan mengabaikan ID pengguna yang sedang login.
   const { data, error } = await supabase.rpc('is_username_available', {
-    // Nama pengguna tanpa spasi berlebih.
     p_username: username.trim(),
   });
-  // Melempar error jika pemeriksaan gagal.
   if (error) throw error;
-  // Mengembalikan boolean true jika tersedia, false jika sudah dipakai.
   return Boolean(data);
 }
 
-// Mengunggah foto profil baru ke bucket 'avatars' lalu menyimpan URL publiknya ke profiles.
+// Mengompres, menghapus file avatar lama (orphan), lalu mengunggah foto profil baru ke bucket 'avatars'.
 export async function uploadUserAvatar(userId, file) {
-  // Memastikan file dipilih.
-  if (!file) {
-    throw new Error('Pilih file gambar terlebih dahulu.');
-  }
-  // Memvalidasi format file gambar yang aman.
-  if (!ALLOWED_AVATAR_TYPES.includes(file.type)) {
-    throw new Error('Format foto harus JPG, PNG, atau WEBP.');
-  }
-  // Memvalidasi ukuran maksimal 2 MB agar unggahan cepat dan hemat penyimpanan.
-  if (file.size > MAX_AVATAR_BYTES) {
-    throw new Error('Ukuran foto maksimal 2 MB.');
-  }
+  const { file: preparedFile, ext, mimeType } = await compressImageFile(file, {
+    maxSize: 512,
+    quality: 0.8,
+    maxResultBytes: 2 * 1024 * 1024,
+  });
 
-  // Menentukan ekstensi file sesuai tipe MIME.
-  const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
   // Path mengikuti kebijakan RLS Storage: folder pertama wajib sama dengan auth.uid().
   const filePath = `${userId}/avatar.${ext}`;
 
-  // Mengunggah file ke bucket 'avatars' dengan menimpa file lama bila sudah ada.
+  // Bersihkan file avatar lama di folder user yang berbeda ekstensi agar tidak menjadi orphan file.
+  try {
+    const { data: existingFiles } = await supabase.storage.from('avatars').list(userId);
+    const toRemove = (existingFiles || [])
+      .map((item) => `${userId}/${item.name}`)
+      .filter((fullPath) => fullPath !== filePath);
+    if (toRemove.length > 0) {
+      await supabase.storage.from('avatars').remove(toRemove);
+    }
+  } catch {
+    // Jangan gagalkan upload baru bila pembersihan file lama terkendala.
+  }
+
+  // Mengunggah file terkompresi ke bucket 'avatars' dengan menimpa file lama bila sama nama.
   const { error: uploadError } = await supabase.storage
     .from('avatars')
-    .upload(filePath, file, { upsert: true, contentType: file.type });
+    .upload(filePath, preparedFile, { upsert: true, contentType: mimeType });
 
   // Melempar error bila proses unggah ke Storage gagal.
   if (uploadError) throw uploadError;
@@ -61,6 +58,59 @@ export async function uploadUserAvatar(userId, file) {
   if (updateError) throw updateError;
   // Mengembalikan URL foto terbaru.
   return avatarUrl;
+}
+
+// Menghapus akun pengguna secara permanen: verifikasi ulang -> bersihkan Storage -> RPC -> bersihkan localStorage -> signOut.
+export async function deleteMyAccount({ user, password = '', confirmEmail = '' }) {
+  if (!user?.id || !user?.email) {
+    throw new Error('Sesi akun tidak ditemukan. Silakan masuk kembali.');
+  }
+
+  const isOAuthOnly =
+    Array.isArray(user?.app_metadata?.providers) &&
+    !user.app_metadata.providers.includes('email');
+
+  if (isOAuthOnly) {
+    if (confirmEmail.trim().toLowerCase() !== user.email.toLowerCase()) {
+      throw new Error('Alamat email konfirmasi tidak cocok.');
+    }
+  } else {
+    const { error: authErr } = await supabase.auth.signInWithPassword({
+      email: user.email,
+      password,
+    });
+    if (authErr) {
+      throw new Error('Kata sandi saat ini salah. Silakan coba lagi.');
+    }
+  }
+
+  // Best-effort hapus seluruh file avatar milik user dari bucket Storage.
+  try {
+    const { data: files } = await supabase.storage.from('avatars').list(user.id);
+    const paths = (files || []).map((item) => `${user.id}/${item.name}`);
+    if (paths.length > 0) {
+      await supabase.storage.from('avatars').remove(paths);
+    }
+  } catch {
+    // Jangan kunci penghapusan akun bila pembersihan file Storage mengalami kendala sementara.
+  }
+
+  const { error: rpcError } = await supabase.rpc('delete_my_account');
+  if (rpcError) throw rpcError;
+
+  // Bersihkan seluruh key localStorage milik user.id ini (termasuk status tour & practiceTxId).
+  try {
+    const keysToRemove = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (k && k.includes(user.id)) keysToRemove.push(k);
+    }
+    keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+  } catch {
+    // Abaikan bila localStorage diblokir browser.
+  }
+
+  await supabase.auth.signOut({ scope: 'local' });
 }
 
 // Memperbarui nama lengkap dan username pengguna di tabel profiles.

@@ -46,6 +46,8 @@ import {
 } from 'recharts';
 // Mengimpor modal tambah transaksi cepat agar tombol di Hero langsung berfungsi nyata.
 import TransactionFormModal from '../../components/transactions/TransactionFormModal';
+// Mengimpor hook panduan interaktif opsional.
+import { useTourOptional } from '../../context/TourContext';
 // Mengimpor helper untuk mengambil ikon Lucide sesuai nama ikon kantong.
 import { getPocketIcon } from '../../constants/pocketOptions';
 // Mengimpor konteks autentikasi untuk memperoleh data user dan profil.
@@ -230,6 +232,7 @@ export default function DashboardPage() {
   const navigate = useNavigate();
   // Mengambil data akun aktif dan profil pengguna dari AuthContext.
   const { user, profile } = useAuth();
+  const tour = useTourOptional();
 
   // State filter periode yang sedang aktif (default: bulan berjalan).
   const [period, setPeriod] = useState('month');
@@ -282,12 +285,22 @@ export default function DashboardPage() {
     loadDashboard();
   }, [loadDashboard]);
 
+  // Memulai panduan interaktif otomatis hanya saat Beranda selesai dimuat & tidak ada modal terbuka.
+  useEffect(() => {
+    if (!loading && !errorMessage && !txModalOpen) {
+      tour?.tryAutoStartOnDashboard();
+    }
+  }, [loading, errorMessage, txModalOpen, tour]);
+
   // Membuka modal transaksi cepat dengan jenis yang dipilih dari tombol di Hero.
   const openQuickTransaction = (type) => {
     // Menetapkan tab awal modal sesuai tombol yang diklik.
     setTxInitialType(type);
     // Menampilkan modal transaksi.
     setTxModalOpen(true);
+    if (type === 'income') {
+      tour?.notifyTxModalOpened();
+    }
   };
 
   // Membalik status visibilitas nominal saldo dan menyimpannya ke localStorage.
@@ -362,7 +375,7 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       {/* Bagian 1: Signature Navy Vault Hero Band */}
-      <section className="ft-navy-vault rounded-2xl p-6 sm:p-8">
+      <section data-tour="dash-hero-balance" className="ft-navy-vault rounded-2xl p-6 sm:p-8">
         <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           {/* Blok kiri: tanggal, sapaan pengguna, dan total saldo seluruh kantong. */}
           <div className="space-y-4">
@@ -407,6 +420,7 @@ export default function DashboardPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Tombol cepat mencatat Pemasukan baru. */}
             <Button
+              data-tour="dash-quick-income"
               variant="primary"
               className="rounded-full bg-income px-4 font-semibold text-white hover:bg-income/90"
               onPress={() => openQuickTransaction('income')}
@@ -467,7 +481,10 @@ export default function DashboardPage() {
             </div>
 
             {/* Deretan tombol pil untuk memilih filter periode. */}
-            <div className="flex flex-wrap items-center gap-1 rounded-full bg-surface-secondary p-1">
+            <div
+              data-tour="dash-period-filter"
+              className="flex flex-wrap items-center gap-1 rounded-full bg-surface-secondary p-1"
+            >
               {PERIOD_OPTIONS.map((option) => (
                 <button
                   key={option.value}
@@ -580,7 +597,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Grafik Pemasukan & Pengeluaran */}
-        <div className="border-b border-border px-5 py-6 sm:px-6">
+        <div data-tour="dash-cashflow-chart" className="border-b border-border px-5 py-6 sm:px-6">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-foreground">Grafik Pemasukan &amp; Pengeluaran</h3>
             {/* Legenda warna batang grafik. */}
@@ -814,9 +831,12 @@ export default function DashboardPage() {
         onClose={() => setTxModalOpen(false)}
         userId={user?.id}
         initialType={txInitialType}
-        onSaved={() => {
+        onSaved={(createdTx) => {
           // Muat ulang angka Beranda agar saldo, KPI, grafik, dan alokasi langsung terbarui.
           loadDashboard();
+          if (createdTx?.id) {
+            tour?.notifyPracticeTxCreated(createdTx);
+          }
         }}
       />
     </div>

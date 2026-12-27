@@ -170,6 +170,7 @@ export default function GoalsPage() {
 
           {/* Tombol untuk membuka modal pembuatan target tabungan baru */}
           <Button
+            data-tour="goals-add-btn"
             variant="primary"
             className="h-11 shrink-0 rounded-full px-5 font-semibold"
             onPress={() => setCreateOpen(true)}

@@ -39,7 +39,8 @@ async function queryHasActivePocket(userId) {
     .from('pockets')
     .select('id', { count: 'exact', head: true })
     .eq('user_id', userId)
-    .eq('is_active', true);
+    .eq('is_active', true)
+    .is('deleted_at', null);
 
   // Jika query gagal, catat error ke console dan anggap belum punya kantong
   if (error) {

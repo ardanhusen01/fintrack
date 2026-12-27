@@ -246,22 +246,149 @@ export async function hardDeleteCategory(userId, categoryId) {
 }
 
 // --- Kantong ---
+export async function softDeletePocket(userId, pocketId, { allowWithActiveGoals = false } = {}) {
+  const [pocketRes, activePocketsRes, activeGoalsRes] = await Promise.all([
+    supabase
+      .from('pockets')
+      .select('id, is_active')
+      .eq('id', pocketId)
+      .eq('user_id', userId)
+      .is('deleted_at', null)
+      .maybeSingle(),
+    supabase
+      .from('pockets')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('is_active', true)
+      .is('deleted_at', null),
+    supabase
+      .from('goals')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('pocket_id', pocketId)
+      .eq('status', 'active')
+      .is('deleted_at', null),
+  ]);
+
+  if (pocketRes.error) throw pocketRes.error;
+  if (activePocketsRes.error) throw activePocketsRes.error;
+  if (activeGoalsRes.error) throw activeGoalsRes.error;
+  if (!pocketRes.data) throw new Error('Kantong aktif tidak ditemukan.');
+
+  if (pocketRes.data.is_active && (activePocketsRes.count ?? 0) <= 1) {
+    throw new Error('Minimal harus tersisa 1 kantong aktif di dalam akun Anda.');
+  }
+
+  if ((activeGoalsRes.count ?? 0) > 0 && !allowWithActiveGoals) {
+    throw new Error('Kantong masih terhubung dengan target tabungan aktif. Harap konfirmasi terlebih dahulu.');
+  }
+
+  // Pakai 1 timestamp yang sama agar saat Restore hanya alokasi yang ikut terhapus yang pulih.
+  const deletedAtIso = new Date().toISOString();
+
+  const { error: pocketErr } = await supabase
+    .from('pockets')
+    .update({ deleted_at: deletedAtIso })
+    .eq('id', pocketId)
+    .eq('user_id', userId);
+  if (pocketErr) throw pocketErr;
+
+  // Trigger DB trg_sync_goals_on_allocation_change otomatis menyesuaikan progres Target ber-alokasi.
+  const { error: allocErr } = await supabase
+    .from('allocations')
+    .update({ deleted_at: deletedAtIso })
+    .eq('pocket_id', pocketId)
+    .eq('user_id', userId)
+    .is('deleted_at', null);
+  if (allocErr) throw allocErr;
+
+  // Target tanpa alokasi ikut disesuaikan ke 0 (tidak dihapus diam-diam).
+  await supabase
+    .from('goals')
+    .update({ current_amount: 0, status: 'active' })
+    .eq('pocket_id', pocketId)
+    .eq('user_id', userId)
+    .is('allocation_id', null)
+    .neq('status', 'cancelled')
+    .is('deleted_at', null);
+}
+
 export async function restorePocket(userId, pocketId) {
-  const nowNull = { deleted_at: null };
+  const { data: pocket, error: fetchErr } = await supabase
+    .from('pockets')
+    .select('id, current_balance, deleted_at')
+    .eq('id', pocketId)
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (fetchErr) throw fetchErr;
+  if (!pocket || !pocket.deleted_at) throw new Error('Kantong tidak ditemukan di Tempat Sampah.');
+
   const { error } = await supabase
     .from('pockets')
-    .update(nowNull)
+    .update({ deleted_at: null })
     .eq('id', pocketId)
     .eq('user_id', userId);
   if (error) throw error;
+
+  // Pulihkan hanya alokasi yang ikut terhapus bersama kantong (timestamp sama).
+  // Trigger DB otomatis memulihkan progres & status Target ber-alokasi.
   await supabase
     .from('allocations')
-    .update(nowNull)
+    .update({ deleted_at: null })
     .eq('pocket_id', pocketId)
-    .eq('user_id', userId);
+    .eq('user_id', userId)
+    .eq('deleted_at', pocket.deleted_at);
+
+  // Sinkronkan ulang Target tanpa alokasi yang terhubung langsung ke kantong ini.
+  const { data: directGoals } = await supabase
+    .from('goals')
+    .select('id, target_amount')
+    .eq('pocket_id', pocketId)
+    .eq('user_id', userId)
+    .is('allocation_id', null)
+    .neq('status', 'cancelled')
+    .is('deleted_at', null);
+
+  const pocketBalance = Number(pocket.current_balance) || 0;
+  for (const goal of directGoals || []) {
+    const nextStatus = pocketBalance >= (Number(goal.target_amount) || 0) ? 'completed' : 'active';
+    await supabase
+      .from('goals')
+      .update({ current_amount: pocketBalance, status: nextStatus })
+      .eq('id', goal.id)
+      .eq('user_id', userId);
+  }
 }
 
 export async function hardDeletePocket(userId, pocketId) {
+  // Cek relasi FK sebelum menghapus permanen agar pesan ramah tampil alih-alih error DB mentah.
+  const [txRes, goalRes, contribRes] = await Promise.all([
+    supabase
+      .from('transactions')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .or(`pocket_id.eq.${pocketId},to_pocket_id.eq.${pocketId}`),
+    supabase
+      .from('goals')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('pocket_id', pocketId),
+    supabase
+      .from('goal_contributions')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('pocket_id', pocketId),
+  ]);
+  if (txRes.error) throw txRes.error;
+  if (goalRes.error) throw goalRes.error;
+  if (contribRes.error) throw contribRes.error;
+
+  if ((txRes.count ?? 0) > 0 || (goalRes.count ?? 0) > 0 || (contribRes.count ?? 0) > 0) {
+    throw new Error(
+      'Kantong tidak dapat dihapus permanen karena masih dirujuk oleh riwayat transaksi atau Target Tabungan. Biarkan di Tempat Sampah atau pulihkan kembali.'
+    );
+  }
+
   const { error } = await supabase
     .from('pockets')
     .delete()

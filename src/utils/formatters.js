@@ -71,25 +71,41 @@ function parseDateSafe(dateInput) {
   return Number.isNaN(fallback.getTime()) ? null : fallback;
 }
 
+// Mengubah nilai angka/nominal ke satuan sen (integer) agar bebas bug floating-point (mis. 0.1 + 0.2).
+export function toCents(value) {
+  return Math.round(toFiniteNumber(value) * 100);
+}
+
+// Membulatkan angka nominal secara aman ke maksimal 2 digit di belakang koma.
+export function roundCurrency(value) {
+  return Math.round(toFiniteNumber(value) * 100) / 100;
+}
+
+// Menjumlahkan array nominal secara akurat dalam satuan sen untuk menghindari selisih 0.0000000001.
+export function sumCurrencies(values) {
+  let cents = 0;
+  for (const val of values || []) {
+    cents += toCents(val);
+  }
+  return cents / 100;
+}
+
 /**
- * Memformat nominal ke format mata uang (default IDR, mis. Rp 1.250.000).
+ * Memformat nominal ke format mata uang (default IDR).
+ * Angka bulat tampil ringkas (Rp 10.000), sedangkan angka desimal tampil 2 digit (Rp 10.000,50).
  */
 export function formatCurrency(amount, currency = 'IDR') {
-  // Memastikan nominal yang diterima adalah angka valid
-  const num = toFiniteNumber(amount);
-  // Memformat angka menjadi teks mata uang sesuai standar lokal Indonesia
+  // Bulatkan aman ke 2 desimal agar tidak muncul noise floating-point seperti ,00000001.
+  const rounded = roundCurrency(amount);
+  const hasFraction = Math.abs(toCents(rounded) % 100) > 0;
   const formatted = new Intl.NumberFormat('id-ID', {
-    // Menampilkan simbol mata uang (seperti Rp)
     style: 'currency',
-    // Menentukan kode mata uang (default: IDR)
     currency,
-    // Tidak memaksa adanya angka desimal di belakang koma
-    minimumFractionDigits: 0,
-    // Untuk IDR tanpa desimal; untuk mata uang lain maksimal 2 digit desimal
-    maximumFractionDigits: currency === 'IDR' ? 0 : 2,
-  }).format(num);
+    minimumFractionDigits: hasFraction ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(rounded);
 
-  // Mengganti spasi khusus non-breaking space (\u00A0) menjadi spasi biasa
+  // Mengganti spasi khusus non-breaking space (\u00A0) menjadi spasi biasa.
   return formatted.replace(/\u00A0/g, ' ');
 }
 
@@ -151,9 +167,9 @@ export function formatCompactCurrency(amount) {
  * Mengubah teks input rupiah (mis. "Rp 1.500.000" atau "1.500.000,50") menjadi angka bersih.
  */
 export function parseCurrencyInput(value) {
-  // Jika input sudah berupa angka, langsung kembalikan nilainya bila valid
+  // Jika input sudah berupa angka, bulatkan aman ke 2 digit desimal.
   if (typeof value === 'number') {
-    return Number.isFinite(value) ? value : 0;
+    return Number.isFinite(value) ? roundCurrency(value) : 0;
   }
   // Jika input bukan teks, kembalikan 0
   if (typeof value !== 'string') return 0;
@@ -167,20 +183,25 @@ export function parseCurrencyInput(value) {
   let normalized = cleaned;
   // Jika teks mengandung koma (format desimal Indonesia), hapus titik ribuan dan ubah koma jadi titik
   if (cleaned.includes(',')) {
-    normalized = cleaned.replace(/\./g, '').replace(',', '.');
+    const [intPart, ...fracParts] = cleaned.split(',');
+    const frac = fracParts.join('').slice(0, 2);
+    normalized = `${intPart.replace(/\./g, '')}${frac ? `.${frac}` : ''}`;
   } else {
     // Menghitung berapa banyak tanda titik di dalam teks
     const dotMatches = cleaned.match(/\./g) || [];
     // Jika titik lebih dari satu atau diikuti tepat 3 angka di akhir, anggap titik sebagai pemisah ribuan lalu hapus
     if (dotMatches.length > 1 || /\.\d{3}$/.test(cleaned)) {
       normalized = cleaned.replace(/\./g, '');
+    } else if (/\.\d{1,2}$/.test(cleaned)) {
+      normalized = cleaned;
+    } else if (cleaned.endsWith('.')) {
+      normalized = cleaned.slice(0, -1);
     }
   }
 
-  // Mengubah teks yang sudah dinormalisasi menjadi angka
+  // Mengubah teks yang sudah dinormalisasi menjadi angka & bulatkan ke 2 desimal
   const parsed = Number(normalized);
-  // Mengembalikan angka valid atau 0 bila gagal dikonversi
-  return Number.isFinite(parsed) ? parsed : 0;
+  return Number.isFinite(parsed) ? roundCurrency(parsed) : 0;
 }
 
 /**

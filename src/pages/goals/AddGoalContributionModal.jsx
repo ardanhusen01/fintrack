@@ -286,11 +286,11 @@ export default function AddGoalContributionModal({
                     <input
                       id="contrib-amount"
                       type="text"
-                      inputMode="numeric"
+                      inputMode="decimal"
                       value={amountInput}
                       onChange={(e) => {
-                        // Memformat ketikan dengan pemisah ribuan otomatis.
-                        setAmountInput(formatThousandInput(e.target.value));
+                        // Memformat ketikan ribuan + maks 2 digit desimal.
+                        setAmountInput(formatThousandInput(e.target.value, amountInput));
                         // Menghapus error kolom nominal saat nilai diubah.
                         setFieldErrors((prev) => ({ ...prev, amount: '' }));
                       }}

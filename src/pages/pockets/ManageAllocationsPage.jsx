@@ -44,11 +44,11 @@ import {
   savePocketAllocations,
 } from '../../services/pocketService';
 // Mengimpor formatter mata uang dan parser input angka.
-import { formatCurrency, parseCurrencyInput } from '../../utils/formatters';
+import { formatCurrency, parseCurrencyInput, roundCurrency, sumCurrencies } from '../../utils/formatters';
 
-// Kelas CSS standar kolom input agar tampilan seragam.
+// Kelas CSS standar kolom input agar tampilan seragam (min-h 44px & text-base di mobile cegah auto-zoom iOS).
 const INPUT_CLASS =
-  'w-full rounded-xl border border-border bg-field-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60';
+  'min-h-[44px] w-full min-w-0 rounded-xl border border-border bg-field-background px-3.5 py-2.5 text-base sm:text-sm text-foreground placeholder:text-muted transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60';
 
 // Kelas tambahan bingkai merah untuk kolom yang belum valid.
 const INPUT_ERROR_CLASS = 'border-expense focus:border-expense focus:ring-expense/20';
@@ -138,10 +138,10 @@ export default function ManageAllocationsPage() {
             id: alloc.id,
             // Nama pos alokasi lama.
             name: alloc.name || '',
-            // Format saldo lama menjadi teks ribuan bertitik.
+            // Format saldo lama menjadi teks ribuan + desimal koma (tanpa memotong koma).
             amountInput:
               alloc.balance !== null && alloc.balance !== undefined
-                ? formatThousandInput(Math.round(Number(alloc.balance)))
+                ? formatThousandInput(Number(alloc.balance))
                 : '',
             // Tandai bila pos ini sedang dikunci oleh Target Tabungan aktif.
             lockedByGoal: alloc.activeGoal || null,
@@ -165,15 +165,15 @@ export default function ManageAllocationsPage() {
     loadData();
   }, [loadData]);
 
-  // Saldo kantong aktual dari database (menjadi batas wajib total alokasi).
-  const pocketBalance = Number(pocket?.current_balance || 0);
-  // Menjumlahkan seluruh nominal baris pos alokasi secara langsung (di-cache via useMemo).
+  // Saldo kantong aktual dari database (dibulatkan aman ke 2 desimal).
+  const pocketBalance = roundCurrency(pocket?.current_balance || 0);
+  // Menjumlahkan seluruh baris pos alokasi dalam satuan sen (bebas bug floating-point).
   const totalAllocated = useMemo(
-    () => rows.reduce((sum, row) => sum + parseCurrencyInput(row.amountInput), 0),
+    () => sumCurrencies(rows.map((row) => parseCurrencyInput(row.amountInput))),
     [rows]
   );
   // Menghitung selisih antara saldo kantong dan total alokasi (wajib 0 agar seimbang).
-  const remaining = pocketBalance - totalAllocated;
+  const remaining = roundCurrency(pocketBalance - totalAllocated);
 
   // Memperbarui teks nama atau nominal pada satu baris dan menghapus error kolom terkait.
   const updateRow = (key, field, value) => {
@@ -261,12 +261,12 @@ export default function ManageAllocationsPage() {
         .map((row) => {
           // Lewati baris lain yang bukan tujuan pemindahan.
           if (!shouldMove || row.key !== redistributeTargetKey) return row;
-          // Hitung saldo baru setelah menerima pindahan saldo.
-          const nextBalance = parseCurrencyInput(row.amountInput) + removedAmount;
-          // Kembalikan baris tujuan dengan teks ribuan terbaru.
+          // Hitung saldo baru dalam satuan sen (bebas bug floating-point).
+          const nextBalance = sumCurrencies([parseCurrencyInput(row.amountInput), removedAmount]);
+          // Kembalikan baris tujuan dengan teks ribuan + desimal terbaru.
           return {
             ...row,
-            amountInput: formatThousandInput(Math.round(nextBalance)),
+            amountInput: formatThousandInput(nextBalance),
           };
         })
     );
@@ -607,13 +607,13 @@ export default function ManageAllocationsPage() {
                             {/* Input angka berformat ribuan otomatis. */}
                             <input
                               type="text"
-                              inputMode="numeric"
+                              inputMode="decimal"
                               value={row.amountInput}
                               onChange={(e) =>
                                 updateRow(
                                   row.key,
                                   'amountInput',
-                                  formatThousandInput(e.target.value)
+                                  formatThousandInput(e.target.value, row.amountInput)
                                 )
                               }
                               placeholder="0"

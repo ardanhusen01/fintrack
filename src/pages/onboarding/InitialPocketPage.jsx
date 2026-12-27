@@ -26,9 +26,9 @@ import { supabase } from '../../lib/supabaseClient';
 // Mengambil fungsi pengubah teks rupiah (mis. "15.000") menjadi angka murni (15000)
 import { parseCurrencyInput } from '../../utils/formatters';
 
-// Class Tailwind standar untuk kotak input teks di halaman ini
+// Class Tailwind standar untuk kotak input teks di halaman ini (min-h 44px & text-base di mobile cegah auto-zoom iOS).
 const INPUT_CLASS =
-  'w-full rounded-xl border border-border bg-field-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60';
+  'min-h-[44px] w-full min-w-0 rounded-xl border border-border bg-field-background px-3.5 py-2.5 text-base sm:text-sm text-foreground placeholder:text-muted transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60';
 
 // Class tambahan warna merah jika suatu kolom input mengalami error validasi
 const INPUT_ERROR_CLASS =
@@ -119,7 +119,7 @@ export default function InitialPocketPage() {
         // Mengisi ulang saldo awal dalam format ribuan jika nilainya tersedia
         setBalanceInput(
           data.current_balance !== null && data.current_balance !== undefined
-            ? formatThousandInput(Math.round(Number(data.current_balance)))
+            ? formatThousandInput(Number(data.current_balance))
             : ''
         );
         // Menyalakan kembali saklar alokasi karena pengguna kembali dari halaman alokasi
@@ -524,10 +524,10 @@ export default function InitialPocketPage() {
                   ref={balanceInputRef}
                   id="pocket-opening-balance"
                   type="text"
-                  inputMode="numeric"
+                  inputMode="decimal"
                   value={balanceInput}
                   onChange={(e) => {
-                    setBalanceInput(formatThousandInput(e.target.value));
+                    setBalanceInput(formatThousandInput(e.target.value, balanceInput));
                     if (fieldErrors.balance) {
                       setFieldErrors((prev) => ({ ...prev, balance: '' }));
                       if (!fieldErrors.name) setErrorMessage('');

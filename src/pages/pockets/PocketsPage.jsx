@@ -20,9 +20,13 @@ import {
   PowerOff,
   // Ikon pengatur untuk membuka kelola alokasi.
   SlidersHorizontal,
+  // Ikon tempat sampah untuk menghapus kantong.
+  Trash2,
 } from 'lucide-react';
-// Mengimpor dialog konfirmasi HeroUI (pengganti confirm bawaan browser).
+// Mengimpor dialog konfirmasi HeroUI, modal hapus seragam, dan modal peringatan Target aktif.
 import ConfirmModal from '../../components/ui/ConfirmModal';
+import DeleteConfirmModal from '../../components/ui/DeleteConfirmModal';
+import PocketGoalWarningModal from '../../components/pockets/PocketGoalWarningModal';
 // Mengimpor helper ikon dan penerjemah error kantong.
 import { getPocketIcon, translatePocketError } from '../../constants/pocketOptions';
 // Mengimpor hook autentikasi untuk mengambil ID pengguna dan memperbarui status onboarding.
@@ -31,11 +35,16 @@ import { useAuth } from '../../context/AuthContext';
 import { useFeedback } from '../../context/FeedbackContext';
 // Mengimpor layanan database Kantong & Alokasi.
 import {
-  // Mengambil daftar kantong lengkap dengan pos alokasi dan target aktifnya.
   fetchPocketsWithAllocations,
-  // Mengubah status aktif/nonaktif satu kantong.
+  getLinkedActiveGoalsForPocket,
   togglePocketActive,
 } from '../../services/pocketService';
+// Mengimpor layanan soft delete, restore, dan hapus permanen kantong.
+import {
+  hardDeletePocket,
+  restorePocket,
+  softDeletePocket,
+} from '../../services/trashService';
 // Mengimpor formatter rupiah dan persentase.
 import { formatCurrency, formatPercentage } from '../../utils/formatters';
 // Mengimpor modal tambah/ubah kantong.
@@ -64,6 +73,11 @@ export default function PocketsPage() {
   const [confirmTarget, setConfirmTarget] = useState(null);
   // State loading ketika konfirmasi status sedang diproses.
   const [toggling, setToggling] = useState(false);
+  // State modal hapus kantong standar (bila tidak terikat target aktif).
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  // State modal peringatan khusus saat kantong terikat ke Target aktif.
+  const [goalWarning, setGoalWarning] = useState(null); // { actionType, pocket, linkedGoals }
 
   // Fungsi memuat ulang seluruh daftar kantong dari Supabase.
   const loadPockets = useCallback(async () => {
@@ -131,40 +145,137 @@ export default function PocketsPage() {
     await loadPockets();
   };
 
-  // Menjalankan perubahan status aktif/nonaktif setelah dikonfirmasi di modal.
-  const handleConfirmToggle = async () => {
-    // Pengaman jika target atau user tidak tersedia.
-    if (!confirmTarget || !user?.id) return;
-    // Menyalakan status loading pada tombol konfirmasi.
+  // Memeriksa aturan keamanan & Target aktif sebelum membuka dialog Nonaktifkan / Aktifkan.
+  const handleClickToggle = async (pocket) => {
+    setErrorMessage('');
+    if (!pocket.is_active) {
+      setConfirmTarget(pocket);
+      return;
+    }
+    if (activePockets.length <= 1) {
+      setErrorMessage('Minimal harus tersisa 1 kantong aktif di dalam akun Anda.');
+      return;
+    }
+    try {
+      const linkedGoals = await getLinkedActiveGoalsForPocket(user.id, pocket.id);
+      if (linkedGoals.length > 0) {
+        setGoalWarning({ actionType: 'deactivate', pocket, linkedGoals });
+      } else {
+        setConfirmTarget(pocket);
+      }
+    } catch (err) {
+      setErrorMessage(translatePocketError(err));
+    }
+  };
+
+  // Memeriksa aturan keamanan & Target aktif sebelum membuka dialog Hapus Kantong.
+  const handleClickDelete = async (pocket) => {
+    setErrorMessage('');
+    if (pocket.is_active && activePockets.length <= 1) {
+      setErrorMessage('Minimal harus tersisa 1 kantong aktif di dalam akun Anda.');
+      return;
+    }
+    try {
+      const linkedGoals = await getLinkedActiveGoalsForPocket(user.id, pocket.id);
+      if (linkedGoals.length > 0) {
+        setGoalWarning({ actionType: 'delete', pocket, linkedGoals });
+      } else {
+        setDeleteTarget(pocket);
+      }
+    } catch (err) {
+      setErrorMessage(translatePocketError(err));
+    }
+  };
+
+  // Menjalankan perubahan status aktif/nonaktif setelah dikonfirmasi.
+  const runTogglePocket = async (pocket, allowWithActiveGoals = false) => {
+    if (!pocket || !user?.id) return;
     setToggling(true);
     setErrorMessage('');
     try {
-      // Mengirim pembaruan kebalikan status is_active ke Supabase.
-      await togglePocketActive(user.id, confirmTarget.id, !confirmTarget.is_active);
-      // Tampilkan toast sukses sesuai aksi aktifkan atau nonaktifkan.
+      await togglePocketActive(user.id, pocket.id, !pocket.is_active, { allowWithActiveGoals });
       showFeedback({
-        title: confirmTarget.is_active
-          ? `Kantong "${confirmTarget.name}" dinonaktifkan`
-          : `Kantong "${confirmTarget.name}" diaktifkan kembali`,
-        description: confirmTarget.is_active
+        title: pocket.is_active
+          ? `Kantong "${pocket.name}" dinonaktifkan`
+          : `Kantong "${pocket.name}" diaktifkan kembali`,
+        description: pocket.is_active
           ? 'Kantong disembunyikan dari transaksi baru dan total saldo.'
           : 'Kantong kembali muncul di daftar transaksi dan Beranda.',
         variant: 'info',
       });
-      // Menutup modal konfirmasi.
       setConfirmTarget(null);
-      // Memperbarui status onboarding global (penting jika semua kantong dinonaktifkan).
+      setGoalWarning(null);
       await refreshOnboardingStatus();
-      // Memuat ulang daftar kantong terbaru.
       await loadPockets();
     } catch (err) {
-      // Menampilkan pesan error jika toggle gagal (mis. kantong masih punya target aktif).
       setErrorMessage(translatePocketError(err));
-      // Menutup modal konfirmasi agar pesan error terlihat jelas di halaman.
       setConfirmTarget(null);
+      setGoalWarning(null);
     } finally {
-      // Mematikan indikator proses konfirmasi.
       setToggling(false);
+    }
+  };
+
+  const handleConfirmToggle = () => runTogglePocket(confirmTarget, false);
+
+  // Memindahkan kantong ke Tempat Sampah (retensi 30 hari) + toast cepat Urungkan.
+  const runSoftDeletePocket = async (pocket, allowWithActiveGoals = false) => {
+    if (!pocket || !user?.id) return;
+    setDeleting(true);
+    setErrorMessage('');
+    try {
+      await softDeletePocket(user.id, pocket.id, { allowWithActiveGoals });
+      setDeleteTarget(null);
+      setGoalWarning(null);
+      await refreshOnboardingStatus();
+      await loadPockets();
+      showFeedback({
+        title: `Kantong "${pocket.name}" dipindahkan ke Sampah`,
+        description: 'Disimpan 30 hari. Alokasi ikut disembunyikan dan riwayat transaksi tetap utuh.',
+        variant: 'delete',
+        actionLabel: 'Urungkan',
+        onAction: async () => {
+          try {
+            await restorePocket(user.id, pocket.id);
+            await refreshOnboardingStatus();
+            await loadPockets();
+            showFeedback({ title: 'Kantong dipulihkan', variant: 'success' });
+          } catch (err) {
+            showFeedback({
+              title: 'Gagal memulihkan kantong',
+              description: err?.message || translatePocketError(err),
+              variant: 'error',
+            });
+          }
+        },
+      });
+    } catch (err) {
+      setErrorMessage(err?.message || translatePocketError(err));
+      setDeleteTarget(null);
+      setGoalWarning(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handlePermanentDeletePocket = async () => {
+    if (!deleteTarget || !user?.id) return;
+    setDeleting(true);
+    setErrorMessage('');
+    try {
+      await hardDeletePocket(user.id, deleteTarget.id);
+      showFeedback({
+        title: `Kantong "${deleteTarget.name}" dihapus permanen`,
+        variant: 'delete',
+      });
+      setDeleteTarget(null);
+      await refreshOnboardingStatus();
+      await loadPockets();
+    } catch (err) {
+      setErrorMessage(err?.message || translatePocketError(err));
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -329,20 +440,28 @@ export default function PocketsPage() {
               <span>Ubah</span>
             </button>
 
-            {/* Membuka dialog konfirmasi aktif/nonaktif kantong. */}
+            {/* Membuka dialog konfirmasi aktif/nonaktif kantong (dengan peringatan jika ber-Target). */}
             <button
               type="button"
-              onClick={() => setConfirmTarget(pocket)}
+              onClick={() => handleClickToggle(pocket)}
               className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
                 pocket.is_active
-                  ? 'text-muted hover:bg-expense-soft hover:text-expense-soft-text'
+                  ? 'text-muted hover:bg-warning-soft hover:text-warning-soft-text'
                   : 'text-income-soft-text hover:bg-income-soft'
               }`}
             >
-              {/* Ikon berubah sesuai status aktif kantong saat ini. */}
               {pocket.is_active ? <PowerOff size={13} /> : <Power size={13} />}
-              {/* Label aksi berubah menjadi Nonaktifkan atau Aktifkan. */}
               <span>{pocket.is_active ? 'Nonaktifkan' : 'Aktifkan'}</span>
+            </button>
+
+            {/* Tombol hapus kantong (Soft Delete 30 hari / Hapus Permanen). */}
+            <button
+              type="button"
+              onClick={() => handleClickDelete(pocket)}
+              className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-expense-soft hover:text-expense-soft-text"
+            >
+              <Trash2 size={13} />
+              <span>Hapus</span>
             </button>
           </div>
         </div>
@@ -383,6 +502,7 @@ export default function PocketsPage() {
 
           {/* Tombol utama menambah kantong baru. */}
           <Button
+            data-tour="pockets-add-btn"
             variant="primary"
             className="h-11 shrink-0 rounded-full px-5 font-semibold"
             onPress={openCreateModal}
@@ -456,7 +576,7 @@ export default function PocketsPage() {
         onSaved={handlePocketSaved}
       />
 
-      {/* Modal Konfirmasi Nonaktifkan / Aktifkan Kantong */}
+      {/* Modal Konfirmasi Nonaktifkan / Aktifkan Kantong (bila tanpa Target aktif) */}
       <ConfirmModal
         isOpen={Boolean(confirmTarget)}
         onClose={() => setConfirmTarget(null)}
@@ -474,6 +594,38 @@ export default function PocketsPage() {
             : 'Kantong ini akan kembali aktif dan dihitung dalam total saldo Beranda.'
         }
         confirmLabel={confirmTarget?.is_active ? 'Ya, Nonaktifkan' : 'Ya, Aktifkan'}
+      />
+
+      {/* Modal Hapus Kantong Seragam (Soft Delete 30 hari vs Hapus Permanen) */}
+      <DeleteConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onSoftDelete={() => runSoftDeletePocket(deleteTarget, false)}
+        onPermanentDelete={handlePermanentDeletePocket}
+        isLoading={deleting}
+        entityLabel="Kantong"
+        itemTitle={deleteTarget?.name}
+        itemMeta={deleteTarget?.has_allocation ? 'Kantong Ber-Alokasi' : 'Kantong Simpel'}
+        itemAmount={Number(deleteTarget?.current_balance) || 0}
+        softDeleteNote="Kantong & alokasinya disimpan di Tempat Sampah 30 hari. Riwayat transaksi lama tetap utuh."
+      />
+
+      {/* Modal Peringatan Konfirmasi khusus kantong yang terhubung ke Target aktif */}
+      <PocketGoalWarningModal
+        isOpen={Boolean(goalWarning)}
+        onClose={() => setGoalWarning(null)}
+        onConfirm={() => {
+          if (!goalWarning) return;
+          if (goalWarning.actionType === 'delete') {
+            runSoftDeletePocket(goalWarning.pocket, true);
+          } else {
+            runTogglePocket(goalWarning.pocket, true);
+          }
+        }}
+        isLoading={deleting || toggling}
+        actionType={goalWarning?.actionType || 'delete'}
+        pocketName={goalWarning?.pocket?.name || ''}
+        linkedGoals={goalWarning?.linkedGoals || []}
       />
     </div>
   );

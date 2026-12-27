@@ -14,6 +14,7 @@ import {
   Moon,
   Pencil,
   Plus,
+  RotateCcw,
   ShieldCheck,
   Sun,
   Trash2,
@@ -21,7 +22,9 @@ import {
 } from 'lucide-react';
 // Mengimpor kartu instalasi PWA (hanya muncul di browser yang mendukung & belum standalone).
 import PwaInstallCard from '../../components/pwa/PwaInstallCard';
-// Mengimpor komponen modal konfirmasi, hapus seragam, dropdown membulat, dan modal hukum bersama.
+// Mengimpor modal hapus akun permanen 3 lapis, logo resmi, & komponen modal konfirmasi bersama.
+import BrandLogo from '../../components/common/BrandLogo';
+import DeleteAccountModal from '../../components/settings/DeleteAccountModal';
 import ConfirmModal from '../../components/ui/ConfirmModal';
 import DeleteConfirmModal from '../../components/ui/DeleteConfirmModal';
 import FinSelect from '../../components/ui/FinSelect';
@@ -39,6 +42,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useFeedback } from '../../context/FeedbackContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useTourOptional } from '../../context/TourContext';
 // Mengimpor layanan soft delete, restore (Undo), dan hapus permanen kategori.
 import {
   hardDeleteCategory,
@@ -48,6 +52,7 @@ import {
 // Mengimpor seluruh layanan Pengaturan dari settingsService.
 import {
   createCategory,
+  deleteMyAccount,
   fetchCategories,
   updateCategory,
   updateUserPassword,
@@ -91,8 +96,9 @@ export default function SettingsPage() {
   const { user, profile, refreshProfile, signOut } = useAuth();
   // Mengambil state & fungsi pengubah tema terang/gelap.
   const { theme, setTheme } = useTheme();
-  // Mengambil helper toast notifikasi global.
+  // Mengambil helper toast notifikasi global & tour context opsional.
   const { showFeedback } = useFeedback();
+  const tour = useTourOptional();
   // Ref tersembunyi untuk input pemilihan file foto profil.
   const fileInputRef = useRef(null);
 
@@ -101,6 +107,8 @@ export default function SettingsPage() {
   const [username, setUsername] = useState('');
   const [profileErrors, setProfileErrors] = useState({});
   const [savingProfile, setSavingProfile] = useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   // State preferensi format tanggal.
@@ -191,7 +199,7 @@ export default function SettingsPage() {
       await refreshProfile();
       showFeedback({
         title: 'Foto profil berhasil diperbarui',
-        description: 'Foto barumu kini tampil di aplikasi FinTrack.',
+        description: 'Foto dikompres otomatis & foto lama dibersihkan dari penyimpanan.',
         variant: 'success',
       });
     } catch (err) {
@@ -654,6 +662,7 @@ export default function SettingsPage() {
             <p className="text-xs text-muted">Tambah, ubah, atau hapus kategori transaksi Anda.</p>
           </div>
           <Button
+            data-tour="settings-category-add"
             variant="primary"
             size="sm"
             className="rounded-full px-4 font-semibold"
@@ -843,8 +852,44 @@ export default function SettingsPage() {
             <ShieldCheck size={14} />
             <span>Kebijakan Privasi</span>
           </button>
+          <button
+            data-tour="settings-replay-btn"
+            type="button"
+            onClick={() => tour?.openReplayTopicPicker()}
+            className="inline-flex items-center gap-1.5 font-semibold text-accent hover:underline"
+          >
+            <RotateCcw size={14} />
+            <span>Ulangi Panduan</span>
+          </button>
         </div>
-        <span className="text-xs font-semibold text-muted">FinTrack v1.0.0</span>
+        <div className="flex items-center gap-2">
+          <BrandLogo size="sm" />
+          <span className="text-xs font-semibold text-muted">v1.0.0</span>
+        </div>
+      </section>
+
+      {/* Bagian 6: Zona Berbahaya — Hapus Akun Permanen */}
+      <section className="rounded-3xl border border-expense/35 bg-expense-soft/40 p-6 sm:px-8">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="space-y-1">
+            <h2 className="text-sm font-bold text-expense-soft-text">
+              Zona Berbahaya — Hapus Akun Permanen
+            </h2>
+            <p className="max-w-xl text-xs leading-relaxed text-muted">
+              Menghapus akun akan melenyapkan seluruh data keuangan, target, catatan, kategori, dan
+              foto profil Anda secara permanen tanpa masuk Tempat Sampah 30 hari.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="danger"
+            className="h-11 shrink-0 rounded-full px-5 font-semibold"
+            onPress={() => setDeleteAccountOpen(true)}
+          >
+            <Trash2 size={15} />
+            <span>Hapus Akun</span>
+          </Button>
+        </div>
       </section>
 
       {/* Modal Tambah / Ubah Kategori */}
@@ -979,6 +1024,29 @@ export default function SettingsPage() {
 
       {/* Modal Syarat & Ketentuan / Kebijakan Privasi */}
       <LegalModal docType={legalDoc} onClose={() => setLegalDoc(null)} />
+
+      {/* Modal Hapus Akun Permanen (3 lapis verifikasi) */}
+      <DeleteAccountModal
+        isOpen={deleteAccountOpen}
+        onClose={() => setDeleteAccountOpen(false)}
+        isLoading={deletingAccount}
+        user={user}
+        onConfirm={async ({ password, confirmEmail }) => {
+          setDeletingAccount(true);
+          try {
+            await deleteMyAccount({ user, password, confirmEmail });
+            showFeedback({
+              title: 'Akun berhasil dihapus',
+              description: 'Seluruh data akun Anda telah dihapus permanen.',
+              variant: 'info',
+            });
+            setDeleteAccountOpen(false);
+            window.location.replace('/login');
+          } finally {
+            setDeletingAccount(false);
+          }
+        }}
+      />
     </div>
   );
 }

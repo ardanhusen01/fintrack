@@ -123,8 +123,8 @@ export default function EditTransactionPage() {
         setContext(ctx);
         // Isi ulang jenis transaksi dari data lama.
         setType(tx.type);
-        // Bulatkan dan format angka nominal ke tampilan titik ribuan.
-        setAmountInput(formatThousandInput(Math.round(Number(tx.amount))));
+        // Format angka nominal ke tampilan ribuan + desimal koma (tanpa memotong koma).
+        setAmountInput(formatThousandInput(Number(tx.amount)));
         // Isi ulang judul transaksi atau string kosong bila null.
         setTitle(tx.title || '');
         // Isi ulang tanggal transaksi lama.
@@ -143,8 +143,8 @@ export default function EditTransactionPage() {
           tx.sourceSplits.length > 0
             // Petakan tiap split sumber ke objek baris editor.
             ? tx.sourceSplits.map((s) =>
-                // Format nominal split lama menjadi teks ribuan.
-                createEmptySplitRow(s.allocation_id, formatThousandInput(Math.round(s.amount)))
+                // Format nominal split lama (preservasi desimal 2 digit).
+                createEmptySplitRow(s.allocation_id, formatThousandInput(Number(s.amount)))
               )
             // Jika tidak ada split sumber, siapkan 1 baris kosong.
             : [createEmptySplitRow()]
@@ -155,8 +155,8 @@ export default function EditTransactionPage() {
           tx.destinationSplits.length > 0
             // Petakan tiap split tujuan ke objek baris editor.
             ? tx.destinationSplits.map((s) =>
-                // Format nominal split lama menjadi teks ribuan.
-                createEmptySplitRow(s.allocation_id, formatThousandInput(Math.round(s.amount)))
+                // Format nominal split lama (preservasi desimal 2 digit).
+                createEmptySplitRow(s.allocation_id, formatThousandInput(Number(s.amount)))
               )
             // Jika tidak ada split tujuan, siapkan 1 baris kosong.
             : [createEmptySplitRow()]
@@ -437,11 +437,11 @@ export default function EditTransactionPage() {
                   <input
                     id="edit-tx-amount"
                     type="text"
-                    // Menampilkan papan ketik angka di perangkat seluler.
-                    inputMode="numeric"
+                    // Menampilkan papan ketik desimal di perangkat seluler (iOS/Android).
+                    inputMode="decimal"
                     value={amountInput}
-                    // Format ulang teks angka setiap kali pengguna mengetik.
-                    onChange={(e) => setAmountInput(formatThousandInput(e.target.value))}
+                    // Format ulang teks angka ribuan + maks 2 digit desimal setiap kali pengguna mengetik.
+                    onChange={(e) => setAmountInput(formatThousandInput(e.target.value, amountInput))}
                     // Tambahkan bingkai merah bila kolom nominal tidak valid.
                     className={`${TX_INPUT_CLASS} tabular-nums pl-11 font-bold ${
                       fieldErrors.amount ? TX_INPUT_ERROR_CLASS : ''

@@ -100,8 +100,8 @@ export default function CreateGoalModal({
       setIcon(editingGoal.icon || 'flag');
       // Mengisi warna lama (atau default biru jika kosong).
       setColor(editingGoal.color || '#2563EB');
-      // Mengisi nominal target lama yang dibulatkan dan diberi titik ribuan.
-      setTargetAmountInput(formatThousandInput(Math.round(Number(editingGoal.target_amount))));
+      // Mengisi nominal target lama (preservasi desimal 2 digit).
+      setTargetAmountInput(formatThousandInput(Number(editingGoal.target_amount)));
       // Mengisi tenggat tanggal lama.
       setTargetDate(editingGoal.target_date || '');
       // Menyimpan ID kantong pemilik target.
@@ -457,11 +457,11 @@ export default function CreateGoalModal({
                       <input
                         id="goal-amount"
                         type="text"
-                        inputMode="numeric"
+                        inputMode="decimal"
                         value={targetAmountInput}
                         onChange={(e) => {
-                          // Memformat ketikan angka dengan titik pemisah ribuan otomatis.
-                          setTargetAmountInput(formatThousandInput(e.target.value));
+                          // Memformat ketikan angka dengan titik pemisah ribuan + maks 2 digit desimal.
+                          setTargetAmountInput(formatThousandInput(e.target.value, targetAmountInput));
                           // Menghapus pesan error validasi nominal saat diperbaiki.
                           setFieldErrors((prev) => ({ ...prev, targetAmount: '' }));
                         }}

@@ -10,6 +10,8 @@ import { formatThousandInput, translatePocketError } from '../../constants/pocke
 import FinSelect from '../ui/FinSelect';
 // Mengimpor hook notifikasi toast global untuk umpan balik setelah transaksi tersimpan.
 import { useFeedback } from '../../context/FeedbackContext';
+// Mengimpor hook panduan interaktif opsional.
+import { useTourOptional } from '../../context/TourContext';
 // Mengimpor fungsi database untuk memuat opsi form dan menyimpan transaksi baru.
 import {
   // Memanggil RPC create_transaction untuk mencatat transaksi secara atomik.
@@ -18,11 +20,11 @@ import {
   fetchTransactionFormContext,
 } from '../../services/transactionService';
 // Mengimpor helper format nominal rupiah dan pengubah teks ribuan menjadi angka murni.
-import { formatCurrency, parseCurrencyInput } from '../../utils/formatters';
+import { formatCurrency, parseCurrencyInput, roundCurrency, sumCurrencies } from '../../utils/formatters';
 
-// Kelas CSS standar untuk kolom input, select, dan textarea pada formulir transaksi.
+// Kelas CSS standar untuk kolom input, select, dan textarea (min-h 44px & text-base di mobile cegah auto-zoom iOS).
 export const TX_INPUT_CLASS =
-  'w-full rounded-xl border border-border bg-field-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60';
+  'min-h-[44px] w-full min-w-0 rounded-xl border border-border bg-field-background px-3.5 py-2.5 text-base sm:text-sm text-foreground placeholder:text-muted transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60';
 
 // Kelas bingkai merah tambahan ketika nilai suatu kolom tidak lolos validasi.
 export const TX_INPUT_ERROR_CLASS = 'border-expense focus:border-expense focus:ring-expense/20';
@@ -78,10 +80,10 @@ export function SplitAllocationEditor({
 }) {
   // Daftar pos alokasi milik kantong yang dipilih (array kosong bila tidak ada).
   const allocations = pocket?.allocations || [];
-  // Menjumlahkan seluruh nominal yang sudah diisi pada baris-baris pembagian.
-  const splitSum = splits.reduce((sum, row) => sum + parseCurrencyInput(row.amountInput), 0);
+  // Menjumlahkan seluruh nominal dalam satuan sen (bebas bug floating-point 0.1 + 0.2).
+  const splitSum = sumCurrencies(splits.map((row) => parseCurrencyInput(row.amountInput)));
   // Menghitung sisa nominal transaksi yang belum teralokasi (0 berarti sudah pas).
-  const remaining = totalAmount - splitSum;
+  const remaining = roundCurrency(totalAmount - splitSum);
 
   // Memperbarui satu nilai field (allocationId atau amountInput) pada baris tertentu.
   const updateRow = (key, field, value) => {
@@ -91,8 +93,8 @@ export function SplitAllocationEditor({
 
   // Menambahkan baris pembagian pos baru (otomatis mengisi sisa nominal jika masih positif).
   const addRow = () => {
-    // Jika masih ada sisa belum terbagi, langsung jadikan teks ribuan di baris baru.
-    const remainingText = remaining > 0 ? formatThousandInput(Math.round(remaining)) : '';
+    // Jika masih ada sisa belum terbagi, langsung jadikan teks ribuan/desimal di baris baru.
+    const remainingText = remaining > 0 ? formatThousandInput(roundCurrency(remaining)) : '';
     // Tambahkan baris baru ke akhir array splits.
     onChangeSplits([...splits, createEmptySplitRow('', remainingText)]);
   };
@@ -109,8 +111,8 @@ export function SplitAllocationEditor({
   const fillSingleFullAmount = (key) => {
     // Jalankan hanya jika nominal transaksi utama lebih besar dari nol.
     if (totalAmount > 0) {
-      // Ubah nominal penuh ke format titik ribuan dan simpan ke baris ini.
-      updateRow(key, 'amountInput', formatThousandInput(Math.round(totalAmount)));
+      // Ubah nominal penuh ke format titik ribuan + desimal koma dan simpan ke baris ini.
+      updateRow(key, 'amountInput', formatThousandInput(roundCurrency(totalAmount)));
     }
   };
 
@@ -194,12 +196,12 @@ export function SplitAllocationEditor({
                 {/* Kolom input nominal pembagian pos. */}
                 <input
                   type="text"
-                  // Munculkan keyboard angka di perangkat mobile.
-                  inputMode="numeric"
+                  // Munculkan keyboard desimal di perangkat mobile (iOS/Android).
+                  inputMode="decimal"
                   value={row.amountInput}
-                  // Format ulang angka menjadi titik ribuan saat diketik.
+                  // Format ulang angka ribuan + maks 2 digit desimal saat diketik.
                   onChange={(e) =>
-                    updateRow(row.key, 'amountInput', formatThousandInput(e.target.value))
+                    updateRow(row.key, 'amountInput', formatThousandInput(e.target.value, row.amountInput))
                   }
                   // Jika masih kosong dan hanya ada 1 baris, isi otomatis nominal penuh transaksi.
                   onFocus={() => {
@@ -400,6 +402,8 @@ export default function TransactionFormModal({
 }) {
   // Mengambil helper notifikasi toast global untuk umpan balik sukses transaksi.
   const { notifyTransaction } = useFeedback();
+  const tour = useTourOptional();
+  const isTourSaveStep = tour?.stepId === 'practice_save';
   // State konteks data berisi daftar kantong aktif, pos alokasi, dan kategori.
   const [context, setContext] = useState({ pockets: [], categories: [] });
   // State penanda data kantong & kategori sedang dimuat.
@@ -693,8 +697,8 @@ export default function TransactionFormModal({
     // Aktifkan status loading tombol submit.
     setSubmitting(true);
     try {
-      // Kirim transaksi baru secara atomik agar saldo kantong & alokasi langsung sinkron.
-      await createTransaction({
+      // Tangkap nilai return { id, type, amount } agar panduan interaktif dapat melacak transaksi latihan.
+      const created = await createTransaction({
         // Jenis transaksi ('income', 'expense', atau 'transfer').
         type,
         // Nominal transaksi sebagai angka murni.
@@ -732,7 +736,7 @@ export default function TransactionFormModal({
         toPocketName: destPocket?.name || '',
       });
       // Panggil callback induk (jika diberikan) agar daftar transaksi/saldo langsung diperbarui.
-      await onSaved?.();
+      await onSaved?.(created);
       // Tutup modal setelah simpan berhasil.
       onClose();
     } catch (err) {
@@ -755,14 +759,45 @@ export default function TransactionFormModal({
         // Judul saat tab pindah saldo dipilih.
         : 'Pindah Saldo Antar Kantong';
 
+  // Pengaman #4: Isi Contoh Otomatis aman pada saldo Rp 0 (kantong simpel maupun beralokasi).
+  const autoFillSig = tour?.autoFillSignal || 0;
+  useEffect(() => {
+    if (!isOpen || !isTourSaveStep || !autoFillSig) return;
+    if (!context.pockets.length) return;
+    const firstPocket = context.pockets[0];
+    const incomeCat = context.categories.find((c) => c.type === 'income');
+    setType('income');
+    setTitle('Latihan FinTrack');
+    setAmountInput(formatThousandInput(10000));
+    setTransactionDate(getTodayIsoDate());
+    setPocketId(firstPocket.id);
+    if (incomeCat) setCategoryId(incomeCat.id);
+    if (firstPocket.has_allocation && firstPocket.allocations?.length > 0) {
+      setDestinationSplits([
+        createEmptySplitRow(firstPocket.allocations[0].id, formatThousandInput(10000)),
+      ]);
+    } else {
+      setDestinationSplits([createEmptySplitRow()]);
+    }
+    setFieldErrors({});
+    setErrorMessage('');
+  }, [autoFillSig, isOpen, isTourSaveStep, context.pockets, context.categories]);
+
   // Merender jendela modal formulir tambah transaksi.
   return (
     <Modal.Backdrop
       // Buka/tutup modal mengikuti prop isOpen.
       isOpen={Boolean(isOpen)}
-      // Jangan menutup modal di tengah proses penyimpanan.
+      // Pengaman #1: selama Langkah 6 aktif, klik pada Floating Pill tidak menutup modal.
+      isDismissable={!isTourSaveStep}
+      // Jangan menutup modal di tengah proses penyimpanan; jika ditutup manual saat Langkah 6, rollback ke Langkah 5.
       onOpenChange={(open) => {
-        if (!open && !submitting) onClose();
+        if (!open && !submitting) {
+          onClose();
+          if (isTourSaveStep) {
+            tour?.notifyTxModalClosed();
+          }
+        }
       }}
     >
       {/* Wadah modal dengan scroll internal bila tinggi konten melebihi layar. */}
@@ -854,12 +889,12 @@ export default function TransactionFormModal({
                       <input
                         id="tx-amount"
                         type="text"
-                        // Keyboard numerik di perangkat mobile.
-                        inputMode="numeric"
+                        // Keyboard desimal di perangkat mobile (iOS/Android).
+                        inputMode="decimal"
                         value={amountInput}
-                        // Format angka ke titik ribuan dan hapus error kolom nominal saat diketik.
+                        // Format angka ribuan + maks 2 digit desimal dan hapus error saat diketik.
                         onChange={(e) => {
-                          setAmountInput(formatThousandInput(e.target.value));
+                          setAmountInput(formatThousandInput(e.target.value, amountInput));
                           setFieldErrors((prev) => ({ ...prev, amount: '' }));
                         }}
                         placeholder="0"

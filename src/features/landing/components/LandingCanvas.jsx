@@ -114,6 +114,42 @@ function CameraRig({ zoomProgressRef, reducedMotion, isMobile, isPausedRef }) {
   return null;
 }
 
+// Sinkronkan ukuran renderer WebGL & rasio kamera langsung via ResizeObserver + visualViewport.
+function ViewportSync() {
+  const { gl, camera, invalidate } = useThree();
+
+  useEffect(() => {
+    const parent = gl.domElement.parentElement;
+    if (!parent) return undefined;
+
+    const syncSize = () => {
+      const rect = parent.getBoundingClientRect();
+      const w = Math.max(1, Math.round(rect.width || window.innerWidth));
+      const h = Math.max(1, Math.round(rect.height || window.innerHeight));
+      gl.setSize(w, h, false);
+      if ('aspect' in camera) {
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      }
+      invalidate();
+    };
+
+    syncSize();
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(parent);
+    window.addEventListener('resize', syncSize, { passive: true });
+    window.visualViewport?.addEventListener('resize', syncSize, { passive: true });
+
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', syncSize);
+      window.visualViewport?.removeEventListener('resize', syncSize);
+    };
+  }, [gl, camera, invalidate]);
+
+  return null;
+}
+
 /**
  * Kanvas WebGL transparan beranggaran ringan:
  * - Maks 2 lampu utama (`hemisphereLight` + `directionalLight` shadow 512 HP / 1024 desktop)
@@ -194,6 +230,8 @@ export default function LandingCanvas({
           shadow-camera-bottom={-2.4}
           shadow-bias={-0.0004}
         />
+
+        <ViewportSync />
 
         <CameraRig
           zoomProgressRef={zoomProgressRef}

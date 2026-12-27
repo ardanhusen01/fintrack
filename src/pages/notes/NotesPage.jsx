@@ -196,6 +196,7 @@ export default function NotesPage() {
 
           {/* Tombol utama untuk berpindah ke halaman pembuatan catatan baru */}
           <Button
+            data-tour="notes-add-btn"
             variant="primary"
             className="h-11 shrink-0 rounded-full px-5 font-semibold"
             onPress={() => navigate('/notes/new')}

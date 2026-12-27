@@ -21,12 +21,14 @@ export default defineConfig({
       registerType: 'prompt',
       // Registrasi SW dilakukan oleh PwaStatusBanner via virtual:pwa-register/react
       injectRegister: false,
-      // Ikon PNG statis yang wajib ikut diprecache (favicon.svg sudah masuk lewat globPatterns)
+      // Ikon PNG statis resmi FinTrack yang ikut diprecache
       includeAssets: [
-        'icons/apple-touch-icon.png',
-        'icons/pwa-192x192.png',
-        'icons/pwa-512x512.png',
-        'icons/pwa-maskable-512x512.png',
+        'fintrack-logo.png',
+        'favicon-32x32.png',
+        'apple-touch-icon.png',
+        'pwa-192x192.png',
+        'pwa-512x512.png',
+        'pwa-maskable-512x512.png',
       ],
       manifest: {
         name: 'FinTrack',
@@ -44,19 +46,19 @@ export default defineConfig({
         background_color: '#142B4A',
         icons: [
           {
-            src: '/icons/pwa-192x192.png',
+            src: '/pwa-192x192.png',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/icons/pwa-512x512.png',
+            src: '/pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/icons/pwa-maskable-512x512.png',
+            src: '/pwa-maskable-512x512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',

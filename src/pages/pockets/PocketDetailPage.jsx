@@ -22,7 +22,12 @@ import {
   Pencil,
   // Ikon pengatur untuk tombol kelola alokasi.
   SlidersHorizontal,
+  // Ikon tempat sampah untuk tombol hapus kantong.
+  Trash2,
 } from 'lucide-react';
+// Mengimpor modal hapus seragam dan modal peringatan Target aktif.
+import DeleteConfirmModal from '../../components/ui/DeleteConfirmModal';
+import PocketGoalWarningModal from '../../components/pockets/PocketGoalWarningModal';
 // Mengimpor helper ikon kantong, ikon kategori, dan penerjemah error.
 import {
   // Mengambil ikon Lucide kategori transaksi.
@@ -32,10 +37,20 @@ import {
   // Menerjemahkan error Supabase menjadi pesan Bahasa Indonesia.
   translatePocketError,
 } from '../../constants/pocketOptions';
-// Mengimpor hook autentikasi untuk user dan format tanggal.
+// Mengimpor hook autentikasi dan toast global.
 import { useAuth } from '../../context/AuthContext';
-// Mengimpor fungsi pengambil rincian kantong lengkap.
-import { fetchPocketDetail } from '../../services/pocketService';
+import { useFeedback } from '../../context/FeedbackContext';
+// Mengimpor fungsi pengambil rincian kantong lengkap & target terhubung.
+import {
+  fetchPocketDetail,
+  getLinkedActiveGoalsForPocket,
+} from '../../services/pocketService';
+// Mengimpor layanan hapus/pulihkan kantong.
+import {
+  hardDeletePocket,
+  restorePocket,
+  softDeletePocket,
+} from '../../services/trashService';
 // Mengimpor helper label jenis transaksi Bahasa Indonesia.
 import { getTransactionTypeLabel } from '../../services/transactionService';
 // Mengimpor formatter rupiah, tanggal, persentase, dan nominal bertanda +/-.
@@ -58,8 +73,9 @@ export default function PocketDetailPage() {
   const { id: pocketId } = useParams();
   // Hook untuk perpindahan halaman.
   const navigate = useNavigate();
-  // Mengambil data pengguna dan preferensi format tanggal.
-  const { user, profile } = useAuth();
+  // Mengambil data pengguna, preferensi format tanggal, dan fungsi penyegar onboarding.
+  const { user, profile, refreshOnboardingStatus } = useAuth();
+  const { showFeedback } = useFeedback();
 
   // State data lengkap kantong (kantong, alokasi, transaksi, statistik).
   const [detail, setDetail] = useState(null);
@@ -69,6 +85,10 @@ export default function PocketDetailPage() {
   const [errorMessage, setErrorMessage] = useState('');
   // State buka/tutup modal ubah identitas kantong.
   const [editOpen, setEditOpen] = useState(false);
+  // State modal hapus kantong & peringatan Target aktif.
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [goalWarning, setGoalWarning] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Memuat ulang data rincian kantong dari Supabase.
   const loadDetail = useCallback(async () => {
@@ -145,6 +165,72 @@ export default function PocketDetailPage() {
   const PocketIcon = getPocketIcon(pocket.icon);
   // Mengonversi saldo saat ini menjadi angka aman.
   const currentBalance = Number(pocket.current_balance) || 0;
+  // Handler klik Hapus Kantong dari halaman detail.
+  const handleClickDelete = async () => {
+    if (!detail?.pocket || !user?.id) return;
+    setErrorMessage('');
+    try {
+      const linkedGoals = await getLinkedActiveGoalsForPocket(user.id, detail.pocket.id);
+      if (linkedGoals.length > 0) {
+        setGoalWarning(linkedGoals);
+      } else {
+        setDeleteOpen(true);
+      }
+    } catch (err) {
+      setErrorMessage(translatePocketError(err));
+    }
+  };
+
+  const runSoftDelete = async (allowWithActiveGoals = false) => {
+    if (!detail?.pocket || !user?.id) return;
+    setDeleting(true);
+    setErrorMessage('');
+    try {
+      const target = detail.pocket;
+      await softDeletePocket(user.id, target.id, { allowWithActiveGoals });
+      await refreshOnboardingStatus();
+      showFeedback({
+        title: `Kantong "${target.name}" dipindahkan ke Sampah`,
+        description: 'Disimpan 30 hari. Riwayat transaksi lama tetap utuh.',
+        variant: 'delete',
+        actionLabel: 'Urungkan',
+        onAction: async () => {
+          try {
+            await restorePocket(user.id, target.id);
+            await refreshOnboardingStatus();
+            showFeedback({ title: 'Kantong dipulihkan', variant: 'success' });
+          } catch (err) {
+            showFeedback({ title: 'Gagal memulihkan kantong', description: err?.message, variant: 'error' });
+          }
+        },
+      });
+      navigate('/pockets', { replace: true });
+    } catch (err) {
+      setErrorMessage(err?.message || translatePocketError(err));
+      setDeleteOpen(false);
+      setGoalWarning(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handlePermanentDelete = async () => {
+    if (!detail?.pocket || !user?.id) return;
+    setDeleting(true);
+    setErrorMessage('');
+    try {
+      await hardDeletePocket(user.id, detail.pocket.id);
+      await refreshOnboardingStatus();
+      showFeedback({ title: `Kantong "${detail.pocket.name}" dihapus permanen`, variant: 'delete' });
+      navigate('/pockets', { replace: true });
+    } catch (err) {
+      setErrorMessage(err?.message || translatePocketError(err));
+      setDeleteOpen(false);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   // Menentukan format tanggal sesuai profil pengguna (default DD/MM/YYYY).
   const dateFormat = profile?.date_format || 'DD/MM/YYYY';
 
@@ -224,7 +310,7 @@ export default function PocketDetailPage() {
               </Button>
             )}
 
-            {/* Tombol membuka modal ubah identitas kantong. */}
+            {/* Tombol membuka modal ubah identitas & saldo awal kantong. */}
             <Button
               variant="ghost"
               className="rounded-full border border-white/20 bg-white/10 px-5 font-semibold text-white hover:bg-white/15"
@@ -232,6 +318,16 @@ export default function PocketDetailPage() {
             >
               <Pencil size={15} />
               <span>Ubah Kantong</span>
+            </Button>
+
+            {/* Tombol hapus kantong (Soft Delete 30 hari / Hapus Permanen). */}
+            <Button
+              variant="ghost"
+              className="rounded-full border border-red-300/30 bg-red-500/20 px-4 font-semibold text-red-100 hover:bg-red-500/30"
+              onPress={handleClickDelete}
+            >
+              <Trash2 size={15} />
+              <span>Hapus</span>
             </Button>
           </div>
         </div>
@@ -454,13 +550,38 @@ export default function PocketDetailPage() {
         </div>
       </section>
 
-      {/* Modal Ubah Kantong */}
+      {/* Modal Ubah Kantong (menyertakan daftar alokasi agar edit saldo awal kantong ber-alokasi aman) */}
       <PocketModal
         isOpen={editOpen}
         onClose={() => setEditOpen(false)}
         userId={user?.id}
-        editingPocket={pocket}
+        editingPocket={{ ...pocket, allocations }}
         onSaved={loadDetail}
+      />
+
+      {/* Modal Hapus Kantong Seragam */}
+      <DeleteConfirmModal
+        isOpen={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onSoftDelete={() => runSoftDelete(false)}
+        onPermanentDelete={handlePermanentDelete}
+        isLoading={deleting}
+        entityLabel="Kantong"
+        itemTitle={pocket.name}
+        itemMeta={pocket.has_allocation ? 'Kantong Ber-Alokasi' : 'Kantong Simpel'}
+        itemAmount={currentBalance}
+        softDeleteNote="Kantong & alokasinya disimpan di Tempat Sampah 30 hari. Riwayat transaksi lama tetap utuh."
+      />
+
+      {/* Modal Peringatan Konfirmasi khusus kantong yang terhubung ke Target aktif */}
+      <PocketGoalWarningModal
+        isOpen={Boolean(goalWarning)}
+        onClose={() => setGoalWarning(null)}
+        onConfirm={() => runSoftDelete(true)}
+        isLoading={deleting}
+        actionType="delete"
+        pocketName={pocket.name}
+        linkedGoals={goalWarning || []}
       />
     </div>
   );

@@ -550,8 +550,8 @@ export default function TransactionsPage() {
                 ]}
               />
 
-              {/* Pasangan input tanggal mulai dan tanggal selesai. */}
-              <div className="grid grid-cols-2 gap-2">
+              {/* Pasangan input tanggal mulai dan tanggal selesai (1 kolom di HP, 2 kolom di tablet+). */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {/* Input batas tanggal awal. */}
                 <input
                   type="date"
@@ -572,23 +572,21 @@ export default function TransactionsPage() {
                 />
               </div>
 
-              {/* Input nominal minimum (hanya menerima digit angka). */}
+              {/* Input nominal minimum (mendukung desimal maks 2 digit). */}
               <input
                 type="text"
-                inputMode="numeric"
+                inputMode="decimal"
                 value={minAmount}
-                // Hapus seluruh karakter selain angka agar parser bekerja konsisten.
-                onChange={(e) => setMinAmount(e.target.value.replace(/[^\d]/g, ''))}
+                onChange={(e) => setMinAmount(e.target.value.replace(/[^0-9.,]/g, ''))}
                 placeholder="Nominal minimum (Rp)"
                 className={TX_INPUT_CLASS}
               />
-              {/* Input nominal maksimum (hanya menerima digit angka). */}
+              {/* Input nominal maksimum (mendukung desimal maks 2 digit). */}
               <input
                 type="text"
-                inputMode="numeric"
+                inputMode="decimal"
                 value={maxAmount}
-                // Hapus seluruh karakter selain angka agar parser bekerja konsisten.
-                onChange={(e) => setMaxAmount(e.target.value.replace(/[^\d]/g, ''))}
+                onChange={(e) => setMaxAmount(e.target.value.replace(/[^0-9.,]/g, ''))}
                 placeholder="Nominal maksimum (Rp)"
                 className={TX_INPUT_CLASS}
               />

@@ -500,9 +500,9 @@ export default function AuthLayout({
   return (
     // Pembungkus utama minimal setinggi layar penuh
     <div className="min-h-screen bg-background text-foreground lg:grid lg:grid-cols-[45%_55%]">
-      {/* Panel Kiri: Signature Navy Vault */}
+      {/* Panel Kiri: Signature Navy Vault (logo & footer di kiri; blok utama simetris di tengah) */}
       <aside className="ft-navy-vault flex flex-col justify-between px-6 py-6 sm:px-10 lg:min-h-screen lg:px-12 lg:py-10">
-        {/* Baris atas berisi logo dan tombol ganti tema khusus tampilan mobile */}
+        {/* Baris atas berisi logo (pojok kiri atas, sejajar vertikal tombol tema kanan) & tombol tema mobile */}
         <div className="flex items-center justify-between">
           {/* Logo FinTrack versi terang (inverted) di atas latar biru tua */}
           <BrandLogo size="md" inverted />
@@ -521,8 +521,8 @@ export default function AuthLayout({
           </Button>
         </div>
 
-        {/* Bagian tengah panel kiri berisi judul besar, subjudul, dan kartu pratinjau */}
-        <div className="mt-6 space-y-6 lg:my-auto lg:max-w-md">
+        {/* Blok konten utama tetap simetris di tengah panel dengan teks rata kiri */}
+        <div className="mx-auto mt-6 w-full max-w-[440px] space-y-6 lg:my-auto">
           {/* Blok teks headline dan subtitle */}
           <div className="space-y-3">
             {/* Judul promosi utama */}
@@ -543,7 +543,7 @@ export default function AuthLayout({
           </div>
         </div>
 
-        {/* Bagian bawah panel kiri berisi teks hak cipta (hanya di desktop) */}
+        {/* Bagian bawah panel kiri: lurus sejajar dengan tepi kiri logo di atasnya */}
         <div className="hidden items-center text-xs text-white/60 lg:flex">
           {/* Keterangan hak cipta FinTrack */}
           <span>© 2026 FinTrack</span>

@@ -89,8 +89,11 @@ export default function FinSelect({
 
   // Menentukan radius sudut tombol pemicu sesuai mode kapsul atau rounded-xl standar.
   const triggerRadius = pill ? 'rounded-full' : 'rounded-xl';
-  // Menentukan padding vertikal/horizontal tombol pemicu sesuai ukuran.
-  const triggerPadding = size === 'sm' ? 'min-h-[38px] px-3 py-1.5 text-xs' : 'min-h-[42px] px-3.5 py-2 text-sm';
+  // Menentukan padding vertikal/horizontal tombol pemicu sesuai token standar (md: 44px, text-base di mobile cegah auto-zoom iOS).
+  const triggerPadding =
+    size === 'sm'
+      ? 'min-h-[38px] px-3 py-1.5 text-xs'
+      : 'h-11 min-h-[44px] px-3.5 py-2 text-base sm:text-sm';
   // Menentukan gaya bingkai normal atau merah ketika terjadi kesalahan validasi.
   const borderClass = hasError
     ? 'border-expense focus-visible:border-expense data-[focus-visible=true]:border-expense data-[focus-visible=true]:ring-expense/20'
