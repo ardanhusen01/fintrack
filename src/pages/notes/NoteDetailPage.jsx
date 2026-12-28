@@ -58,6 +58,8 @@ export default function NoteDetailPage() {
   const [includeDescription, setIncludeDescription] = useState(true);
   // State opsi untuk menyertakan tabel rincian seluruh item di file ekspor.
   const [includeItems, setIncludeItems] = useState(true);
+  // State loading saat file PDF/Excel sedang disiapkan.
+  const [exporting, setExporting] = useState(false);
 
   // Fungsi untuk memuat detail catatan keuangan dari Supabase.
   const loadNote = useCallback(async () => {
@@ -142,23 +144,34 @@ export default function NoteDetailPage() {
   };
 
   // Fungsi untuk menjalankan unduhan file ekspor sesuai format dan opsi yang dicentang.
-  const handleExport = () => {
-    // Pastikan data catatan tersedia.
-    if (!note) return;
-    // Panggil helper pembuat & pengunduh file PDF/Excel.
-    exportFinancialNoteToFile(
-      note,
-      { format: exportFormat, includeDescription, includeItems },
-      dateFormat
-    );
-    // Tampilkan toast sukses setelah file selesai dibuat dan diunduh.
-    showFeedback({
-      title: exportFormat === 'pdf' ? 'Berhasil mengekspor PDF' : 'Berhasil mengekspor Excel',
-      description: `Dokumen "${note.title}" siap digunakan.`,
-      variant: 'success',
-    });
-    // Tutup modal ekspor setelah unduhan dipicu.
-    setExportOpen(false);
+  const handleExport = async () => {
+    // Pastikan data catatan tersedia dan tidak sedang memproses ekspor ganda.
+    if (!note || exporting) return;
+    setExporting(true);
+    try {
+      // Panggil helper pembuat & pengunduh file PDF/Excel (memuat logo resmi FinTrack secara aman).
+      await exportFinancialNoteToFile(
+        note,
+        { format: exportFormat, includeDescription, includeItems },
+        dateFormat
+      );
+      // Tampilkan toast sukses setelah file selesai dibuat dan diunduh.
+      showFeedback({
+        title: exportFormat === 'pdf' ? 'Berhasil mengekspor PDF' : 'Berhasil mengekspor Excel',
+        description: `Dokumen "${note.title}" siap digunakan.`,
+        variant: 'success',
+      });
+      // Tutup modal ekspor setelah unduhan dipicu.
+      setExportOpen(false);
+    } catch (err) {
+      showFeedback({
+        title: 'Gagal mengekspor dokumen',
+        description: err?.message || 'Silakan coba beberapa saat lagi.',
+        variant: 'error',
+      });
+    } finally {
+      setExporting(false);
+    }
   };
 
   // Menampilkan tampilan loading sementara sebelum data catatan selesai diambil.
@@ -477,6 +490,7 @@ export default function NoteDetailPage() {
                 <Button
                   variant="secondary"
                   className="flex-1 rounded-xl"
+                  isDisabled={exporting}
                   onPress={() => setExportOpen(false)}
                 >
                   Batal
@@ -485,12 +499,14 @@ export default function NoteDetailPage() {
                 <Button
                   variant="primary"
                   className="flex-1 rounded-xl font-semibold"
+                  isPending={exporting}
+                  isDisabled={exporting}
                   onPress={handleExport}
                 >
                   {/* Ikon unduh */}
                   <Download size={15} />
                   {/* Label tombol */}
-                  <span>Unduh File</span>
+                  <span>{exporting ? 'Menyiapkan...' : 'Unduh File'}</span>
                 </Button>
               </div>
             </Modal.Footer>

@@ -39,14 +39,29 @@ import {
 // Mengimpor helper untuk mengubah teks nominal berformat ribuan menjadi angka murni.
 import { parseCurrencyInput } from '../../utils/formatters';
 
-// Konfigurasi tab 3 jenis transaksi beserta label dan ikonnya.
+// Konfigurasi tab 3 jenis transaksi beserta label, ikon, dan warna aktif kontras tinggi (Light & Dark Mode).
 const TYPE_TABS = [
   // Tab pemasukan uang masuk.
-  { value: 'income', label: 'Pemasukan', Icon: TrendingUp },
+  {
+    value: 'income',
+    label: 'Pemasukan',
+    Icon: TrendingUp,
+    activeClass: 'bg-[#16A36A] text-white shadow-sm',
+  },
   // Tab pengeluaran uang keluar.
-  { value: 'expense', label: 'Pengeluaran', Icon: TrendingDown },
+  {
+    value: 'expense',
+    label: 'Pengeluaran',
+    Icon: TrendingDown,
+    activeClass: 'bg-rose-600 text-white shadow-sm',
+  },
   // Tab pindah saldo antar kantong.
-  { value: 'transfer', label: 'Pindah Saldo', Icon: ArrowLeftRight },
+  {
+    value: 'transfer',
+    label: 'Pindah Saldo',
+    Icon: ArrowLeftRight,
+    activeClass: 'bg-[#2563EB] text-white shadow-sm',
+  },
 ];
 
 // Halaman Ubah Transaksi (/transactions/:id/edit).
@@ -374,38 +389,46 @@ export default function EditTransactionPage() {
         ) : (
           // Formulir ubah transaksi dengan validasi manual (noValidate mematikan tooltip bawaan browser).
           <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
-            {/* Pemilih 3 jenis transaksi berbentuk kapsul (Pemasukan, Pengeluaran, Pindah Saldo). */}
-            <div className="grid grid-cols-3 gap-1 rounded-full bg-surface-secondary p-1">
+            {/* Pemilih 3 jenis transaksi simetris 3 kolom (ikon atas di mobile sempit agar 1 baris rapi). */}
+            <div
+              role="tablist"
+              aria-label="Jenis transaksi"
+              className="grid grid-cols-3 gap-1 rounded-xl border border-slate-300/80 bg-slate-200/90 p-1 dark:border-white/10 dark:bg-slate-950/75"
+            >
               {/* Merender ketiga tombol tab dari konstanta TYPE_TABS. */}
-              {TYPE_TABS.map(({ value, label, Icon }) => (
-                // Tombol tab jenis transaksi individual.
-                <button
-                  // Key unik React sesuai jenis transaksi.
-                  key={value}
-                  // Gunakan type="button" agar tidak memicu submit form.
-                  type="button"
-                  // Ganti jenis transaksi lalu reset kategori dan error kolom.
-                  onClick={() => {
-                    // Simpan jenis transaksi yang baru diklik.
-                    setType(value);
-                    // Kosongkan kategori karena daftar kategori berbeda tiap jenis.
-                    setCategoryId('');
-                    // Bersihkan pesan error validasi lama.
-                    setFieldErrors({});
-                  }}
-                  // Gaya kapsul aktif berwarna navy atau transparan jika tidak aktif.
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-full py-2 text-xs font-semibold transition-colors ${
-                    type === value
-                      ? 'bg-navy text-white shadow-xs'
-                      : 'text-muted hover:text-foreground'
-                  }`}
-                >
-                  {/* Ikon jenis transaksi. */}
-                  <Icon size={13} />
-                  {/* Nama jenis transaksi. */}
-                  <span>{label}</span>
-                </button>
-              ))}
+              {TYPE_TABS.map(({ value, label, Icon, activeClass }) => {
+                const isActive = type === value;
+                return (
+                  // Tombol tab jenis transaksi individual.
+                  <button
+                    // Key unik React sesuai jenis transaksi.
+                    key={value}
+                    // Gunakan type="button" agar tidak memicu submit form.
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    // Ganti jenis transaksi lalu reset kategori dan error kolom.
+                    onClick={() => {
+                      // Simpan jenis transaksi yang baru diklik.
+                      setType(value);
+                      // Kosongkan kategori karena daftar kategori berbeda tiap jenis.
+                      setCategoryId('');
+                      // Bersihkan pesan error validasi lama.
+                      setFieldErrors({});
+                    }}
+                    className={`flex min-w-0 flex-col items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-2 text-[11px] font-semibold tracking-[-0.01em] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 sm:flex-row sm:gap-1.5 sm:px-2 sm:text-xs md:text-sm ${
+                      isActive
+                        ? activeClass
+                        : 'text-slate-600 hover:bg-white/60 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/5 dark:hover:text-white'
+                    }`}
+                  >
+                    {/* Ikon jenis transaksi. */}
+                    <Icon size={14} className="shrink-0" aria-hidden="true" />
+                    {/* Nama jenis transaksi. */}
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Kotak pesan error umum hanya muncul bila ada error. */}

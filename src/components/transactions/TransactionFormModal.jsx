@@ -377,14 +377,29 @@ export function validateSplitsForRpc(
   return { rpcSplits, error: '' };
 }
 
-// Konfigurasi tab 3 jenis transaksi pada modal.
+// Konfigurasi tab 3 jenis transaksi pada modal beserta warna aktif kontras tinggi (Light & Dark Mode).
 const TYPE_TABS = [
   // Pilihan pemasukan dana masuk.
-  { value: 'income', label: 'Pemasukan', Icon: TrendingUp },
+  {
+    value: 'income',
+    label: 'Pemasukan',
+    Icon: TrendingUp,
+    activeClass: 'bg-[#16A36A] text-white shadow-sm',
+  },
   // Pilihan pengeluaran dana keluar.
-  { value: 'expense', label: 'Pengeluaran', Icon: TrendingDown },
+  {
+    value: 'expense',
+    label: 'Pengeluaran',
+    Icon: TrendingDown,
+    activeClass: 'bg-rose-600 text-white shadow-sm',
+  },
   // Pilihan pindah saldo antar kantong.
-  { value: 'transfer', label: 'Pindah Saldo', Icon: ArrowLeftRight },
+  {
+    value: 'transfer',
+    label: 'Pindah Saldo',
+    Icon: ArrowLeftRight,
+    activeClass: 'bg-[#2563EB] text-white shadow-sm',
+  },
 ];
 
 // Modal tambah transaksi cepat (Pemasukan, Pengeluaran, maupun Pindah Saldo antar kantong).
@@ -832,29 +847,38 @@ export default function TransactionFormModal({
             ) : (
               // Formulir utama diberi id agar dapat di-submit dari tombol di Modal.Footer.
               <form id="tx-modal-form" onSubmit={handleSubmit} className="space-y-4" noValidate>
-                {/* Pilihan 3 Jenis Transaksi berbentuk tombol kapsul. */}
-                <div className="grid grid-cols-3 gap-1 rounded-full bg-surface-secondary p-1">
+                {/* Pilihan 3 Jenis Transaksi simetris 3 kolom (ikon atas di mobile sempit agar 1 baris rapi). */}
+                <div
+                  role="tablist"
+                  aria-label="Jenis transaksi"
+                  className="grid grid-cols-3 gap-1 rounded-xl border border-slate-300/80 bg-slate-200/90 p-1 dark:border-white/10 dark:bg-slate-950/75"
+                >
                   {/* Merender ketiga tombol tab dari konstanta TYPE_TABS. */}
-                  {TYPE_TABS.map(({ value, label, Icon }) => (
-                    // Tombol tab jenis transaksi individual.
-                    <button
-                      key={value}
-                      type="button"
-                      // Ganti jenis transaksi saat diklik.
-                      onClick={() => handleChangeType(value)}
-                      disabled={submitting}
-                      className={`inline-flex items-center justify-center gap-1.5 rounded-full py-2 text-xs font-semibold transition-colors ${
-                        type === value
-                          ? 'bg-navy text-white shadow-xs'
-                          : 'text-muted hover:text-foreground'
-                      }`}
-                    >
-                      {/* Ikon tab jenis transaksi. */}
-                      <Icon size={13} />
-                      {/* Nama tab jenis transaksi. */}
-                      <span>{label}</span>
-                    </button>
-                  ))}
+                  {TYPE_TABS.map(({ value, label, Icon, activeClass }) => {
+                    const isActive = type === value;
+                    return (
+                      // Tombol tab jenis transaksi individual.
+                      <button
+                        key={value}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        // Ganti jenis transaksi saat diklik.
+                        onClick={() => handleChangeType(value)}
+                        disabled={submitting}
+                        className={`flex min-w-0 flex-col items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-2 text-[11px] font-semibold tracking-[-0.01em] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 sm:flex-row sm:gap-1.5 sm:px-2 sm:text-xs md:text-sm ${
+                          isActive
+                            ? activeClass
+                            : 'text-slate-600 hover:bg-white/60 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/5 dark:hover:text-white'
+                        }`}
+                      >
+                        {/* Ikon tab jenis transaksi. */}
+                        <Icon size={14} className="shrink-0" aria-hidden="true" />
+                        {/* Nama tab jenis transaksi. */}
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {/* Kotak pesan error umum bila validasi atau penyimpanan gagal. */}

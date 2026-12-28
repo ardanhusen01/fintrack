@@ -303,8 +303,48 @@ export async function deleteFinancialNote(userId, noteId) {
   if (error) throw error;
 }
 
+// Cache in-memory agar logo resmi FinTrack hanya diunduh & dikonversi ke Data URL satu kali.
+let cachedPdfLogoAsset = null;
+
+// Memuat public/fintrack-logo.png menjadi Base64 Data URL + rasio dimensi asli secara aman (desktop/Android/iOS PWA).
+async function loadOfficialPdfLogo() {
+  if (cachedPdfLogoAsset) return cachedPdfLogoAsset;
+
+  const response = await fetch('/fintrack-logo.png', { cache: 'force-cache' });
+  if (!response.ok) {
+    throw new Error('Gagal memuat logo FinTrack.');
+  }
+  const blob = await response.blob();
+
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(new Error('Gagal membaca data logo.'));
+    reader.readAsDataURL(blob);
+  });
+
+  if (!dataUrl) {
+    throw new Error('Data URL logo kosong.');
+  }
+
+  // Baca dimensi asli gambar untuk mengunci aspect ratio agar tidak pernah gepeng di PDF.
+  const aspectRatio = await new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const w = img.naturalWidth || 1024;
+      const h = img.naturalHeight || 1024;
+      resolve(w / h);
+    };
+    img.onerror = () => resolve(1);
+    img.src = dataUrl;
+  });
+
+  cachedPdfLogoAsset = { dataUrl, aspectRatio };
+  return cachedPdfLogoAsset;
+}
+
 // Mengekspor satu catatan keuangan ke file PDF atau Excel (.xlsx) sesuai pilihan pengguna.
-export function exportFinancialNoteToFile(
+export async function exportFinancialNoteToFile(
   note,
   { format = 'pdf', includeDescription = true, includeItems = true } = {},
   dateFormat = 'DD/MM/YYYY'
@@ -414,49 +454,80 @@ export function exportFinancialNoteToFile(
     dateFormat
   )}`;
 
+  // 0. KOP MEREK RESMI DI ATAS KERTAS PUTIH — Logo resmi fintrack-logo.png (navy/biru/hijau tajam di putih) + wordmark FinTrack.
+  let logoAsset = null;
+  try {
+    logoAsset = await loadOfficialPdfLogo();
+  } catch {
+    // Fallback aman: tetap lanjutkan pembuatan PDF dengan wordmark teks bila logo gagal dimuat.
+    logoAsset = null;
+  }
+
+  const brandTopY = 28;
+  const logoHeight = 26;
+  let wordmarkX = marginX;
+
+  if (logoAsset?.dataUrl) {
+    const logoWidth = logoHeight * (logoAsset.aspectRatio || 1);
+    doc.addImage(logoAsset.dataUrl, 'PNG', marginX, brandTopY, logoWidth, logoHeight, undefined, 'FAST');
+    wordmarkX = marginX + logoWidth + 8;
+  }
+
+  // Wordmark Fin (#142B4A) + Track (#16A36A) sejajar tengah vertikal terhadap ikon logo.
+  const wordmarkBaselineY = brandTopY + 18;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.setTextColor(20, 43, 74);
+  doc.text('Fin', wordmarkX, wordmarkBaselineY);
+  const finTextWidth = doc.getTextWidth('Fin');
+  doc.setTextColor(22, 163, 106);
+  doc.text('Track', wordmarkX + finTextWidth, wordmarkBaselineY);
+
+  // Label jenis dokumen sejajar kanan pada kop merek.
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Catatan Keuangan Terpisah', marginX + contentWidth, wordmarkBaselineY - 1, {
+    align: 'right',
+  });
+
+  // Garis pemisah tipis antara kop merek dan kartu judul laporan.
+  const dividerY = brandTopY + logoHeight + 10;
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.75);
+  doc.line(marginX, dividerY, marginX + contentWidth, dividerY);
+
   // Menyiapkan judul catatan agar terbungkus rapi jika terlalu panjang.
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(17);
+  doc.setFontSize(16);
   // Membungkus judul sesuai lebar dalam kartu header navy (dikurangi padding kiri-kanan).
   const titleLines = doc.splitTextToSize(note.title || 'Catatan Keuangan', contentWidth - 44);
   // Menghitung tinggi dinamis blok Header Navy Vault berdasarkan jumlah baris judul.
-  const headerHeight = 62 + titleLines.length * 21;
-  // Posisi atas awal kartu header.
-  const headerY = 34;
+  const headerHeight = 46 + titleLines.length * 20;
+  // Posisi atas awal kartu header dengan jarak bersih dari kop logo.
+  const headerY = dividerY + 12;
 
-  // 1. HEADER BRAND — Signature Navy Vault (#142B4A) dengan sudut membulat lembut.
+  // 1. HEADER LAPORAN — Signature Navy Vault (#142B4A) dengan sudut membulat lembut.
   doc.setFillColor(20, 43, 74);
   // Menggambar latar kartu navy penuh.
   doc.roundedRect(marginX, headerY, contentWidth, headerHeight, 10, 10, 'F');
-  // Aksen pita biru tipis (#2563EB) di tepi kiri atas sebagai ciri visual modern FinTrack.
+  // Aksen pita biru tipis (#2563EB) di sisi kiri judul.
   doc.setFillColor(37, 99, 235);
-  // Menggambar garis aksen biru tipis di bagian atas kartu header.
-  doc.roundedRect(marginX + 22, headerY + 18, 4, 13, 2, 2, 'F');
-
-  // Identitas teks merek FinTrack di atas latar navy.
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(255, 255, 255);
-  // Mencetak nama merek dan jenis dokumen.
-  doc.text('FinTrack  ·  Catatan Keuangan Terpisah', marginX + 33, headerY + 28);
+  doc.roundedRect(marginX + 18, headerY + 16, 4, Math.max(18, titleLines.length * 18), 2, 2, 'F');
 
   // Mencetak judul utama catatan berukuran besar putih tebal.
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(17);
+  doc.setFontSize(16);
   doc.setTextColor(255, 255, 255);
-  // Mencetak seluruh baris judul catatan.
-  doc.text(titleLines, marginX + 22, headerY + 52);
+  doc.text(titleLines, marginX + 30, headerY + 31);
 
   // Mencetak baris periode aktif di kiri bawah dan tanggal cetak di kanan bawah header.
-  const metaY = headerY + headerHeight - 16;
-  // Mengatur huruf reguler ukuran kecil dengan putih lembut.
+  const metaY = headerY + headerHeight - 14;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(203, 213, 225);
-  // Teks periode aktif.
-  doc.text(`Periode: ${periodText}`, marginX + 22, metaY);
-  // Teks tanggal cetak rata kanan.
-  doc.text(`Dicetak: ${printedAt}`, marginX + contentWidth - 22, metaY, { align: 'right' });
+  doc.text(`Periode: ${periodText}`, marginX + 30, metaY);
+  doc.text(`Dicetak: ${printedAt}`, marginX + contentWidth - 20, metaY, { align: 'right' });
 
   // Menggeser kursor vertikal ke bawah kartu header.
   let y = headerY + headerHeight + 16;
@@ -535,36 +606,19 @@ export function exportFinancialNoteToFile(
   // Menambah jarak sebelum bagian tabel rincian.
   y += 20;
 
-  // 3. TABEL RINCIAN BERSIH (tanpa grid kotak tebal, hanya garis horizontal tipis).
+  // 3. TABEL RINCIAN BERSIH — Satu kartu membulat utuh (token radius, border, & warna selaras kartu KPI di atas).
   if (includeItems) {
+    // Token visual disamakan persis dengan kartu Ringkasan KPI (radius 9pt, border #E2E8F0 0.75pt).
+    const tableRadius = 9;
+    const tableHeaderH = 26;
+    const lastRowBottomPad = 4;
+
     // Koordinat awal tiap kolom tabel agar sejajar rapi dan angka nominal rata kanan.
-    const colDateX = marginX + 10;
-    const colNameX = marginX + 78;
+    const colDateX = marginX + 12;
+    const colNameX = marginX + 80;
     const colCatX = marginX + 266;
     const colStatusX = marginX + 356;
-    const colAmountRightX = marginX + contentWidth - 10;
-
-    // Fungsi gambar header tabel (bisa dipakai ulang saat pindah ke halaman baru).
-    const drawTableHeader = (topY) => {
-      // Bar header berwarna abu lembut bergaya FinTrack dengan teks navy tegas.
-      doc.setFillColor(241, 245, 249);
-      doc.roundedRect(marginX, topY, contentWidth, 24, 5, 5, 'F');
-      // Huruf tebal ukuran kecil untuk nama-nama kolom tabel.
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.5);
-      doc.setTextColor(20, 43, 74);
-      doc.text('Tanggal', colDateX, topY + 15);
-      doc.text('Rincian Item', colNameX, topY + 15);
-      doc.text('Kategori', colCatX, topY + 15);
-      doc.text('Jenis', colStatusX, topY + 15);
-      doc.text('Nominal (Rp)', colAmountRightX, topY + 15, { align: 'right' });
-      // Garis tipis bawah header tabel.
-      doc.setDrawColor(203, 213, 225);
-      doc.setLineWidth(0.6);
-      doc.line(marginX, topY + 24, marginX + contentWidth, topY + 24);
-      // Mengembalikan posisi Y siap tulis baris data pertama.
-      return topY + 24;
-    };
+    const colAmountRightX = marginX + contentWidth - 12;
 
     // Subjudul bagian tabel beserta jumlah baris item.
     doc.setFont('helvetica', 'bold');
@@ -573,11 +627,12 @@ export function exportFinancialNoteToFile(
     doc.text(`Rincian Item (${note.items?.length || 0})`, marginX, y);
     y += 10;
 
-    // Jika belum ada item di dalam catatan, tampilkan kotak pesan kosong yang rapi.
+    // Jika belum ada item di dalam catatan, tampilkan kotak pesan kosong yang rapi (radius 9pt selaras KPI).
     if (!note.items || note.items.length === 0) {
       doc.setFillColor(248, 250, 252);
       doc.setDrawColor(226, 232, 240);
-      doc.roundedRect(marginX, y, contentWidth, 44, 8, 8, 'FD');
+      doc.setLineWidth(0.75);
+      doc.roundedRect(marginX, y, contentWidth, 44, tableRadius, tableRadius, 'FD');
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9.5);
       doc.setTextColor(100, 116, 139);
@@ -585,102 +640,170 @@ export function exportFinancialNoteToFile(
         align: 'center',
       });
     } else {
-      // Menggambar header tabel pertama.
-      y = drawTableHeader(y);
-
-      // Menggambar setiap baris item dengan warna selang-seling sangat lembut.
-      note.items.forEach((item, index) => {
-        // Mengatur font untuk menghitung tinggi bungkus nama dan catatan item.
+      // Hitung ukuran baris lebih dulu agar setiap halaman punya kartu tabel membulat utuh.
+      const preparedRows = note.items.map((item, index) => {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9);
-        const nameLines = doc.splitTextToSize(String(item.name || '-'), 176);
-        // Membungkus catatan tambahan item jika ada.
+        const nameLines = doc.splitTextToSize(String(item.name || '-'), 174);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7.5);
-        const noteLines = item.notes ? doc.splitTextToSize(String(item.notes), 176) : [];
-        // Menghitung tinggi baris secara dinamis agar teks panjang tidak bertabrakan.
-        const rowHeight = Math.max(
+        const noteLines = item.notes ? doc.splitTextToSize(String(item.notes), 174) : [];
+        const baseHeight = Math.max(
           28,
           12 + nameLines.length * 11.5 + (noteLines.length > 0 ? noteLines.length * 9.5 + 2 : 0)
         );
+        return { item, index, nameLines, noteLines, baseHeight };
+      });
 
-        // Jika baris tidak muat sebelum area footer, buat halaman baru dan ulang header tabel.
-        if (y + rowHeight > footerSafeBottom) {
+      // Bagi baris ke dalam fragmen per halaman (memperhitungkan ruang aman footer & padding baris terakhir).
+      const pageChunks = [];
+      let currentChunk = [];
+      let chunkStartY = y;
+      let cursorY = chunkStartY + tableHeaderH;
+
+      preparedRows.forEach((row) => {
+        const neededH = row.baseHeight + lastRowBottomPad;
+        if (cursorY + neededH > footerSafeBottom) {
+          if (currentChunk.length > 0) {
+            pageChunks.push({ startY: chunkStartY, rows: currentChunk, isContinuation: pageChunks.length > 0 });
+            currentChunk = [];
+          }
+          chunkStartY = 48;
+          cursorY = chunkStartY + tableHeaderH;
+        }
+        currentChunk.push(row);
+        cursorY += row.baseHeight;
+      });
+
+      if (currentChunk.length > 0) {
+        pageChunks.push({ startY: chunkStartY, rows: currentChunk, isContinuation: pageChunks.length > 0 });
+      }
+
+      // Render tiap fragmen halaman sebagai satu kartu membulat utuh (keempat sudut radius 9pt).
+      pageChunks.forEach((chunk, chunkIdx) => {
+        const startsOnNewPage = chunkIdx > 0 || chunk.startY === 48 && chunk.startY !== y;
+        if (startsOnNewPage) {
           doc.addPage();
-          // Mini header teks di halaman lanjutan.
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(9);
           doc.setTextColor(20, 43, 74);
           doc.text(`FinTrack  ·  ${note.title || 'Catatan Keuangan'}`, marginX, 34);
-          // Gambar ulang header tabel di bagian atas halaman lanjutan.
-          y = drawTableHeader(48);
         }
 
-        // Latar selang-seling lembut untuk baris genap (indeks ganjil) agar mudah dibaca.
-        if (index % 2 === 1) {
-          doc.setFillColor(248, 250, 252);
-          doc.rect(marginX, y, contentWidth, rowHeight, 'F');
-        }
+        const cardTopY = chunk.startY;
+        const rowsWithHeights = chunk.rows.map((row, rIdx) => ({
+          ...row,
+          height: row.baseHeight + (rIdx === chunk.rows.length - 1 ? lastRowBottomPad : 0),
+        }));
+        const totalCardH =
+          tableHeaderH + rowsWithHeights.reduce((sum, r) => sum + r.height, 0);
 
-        // Kolom 1: Tanggal item.
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8.5);
-        doc.setTextColor(100, 116, 139);
-        doc.text(formatDate(item.item_date, dateFormat), colDateX, y + 17);
+        // 3a. Latar putih kartu penuh (membulat di keempat sudut).
+        doc.setFillColor(255, 255, 255);
+        doc.roundedRect(marginX, cardTopY, contentWidth, totalCardH, tableRadius, tableRadius, 'F');
 
-        // Kolom 2: Nama item beserta catatan tambahan kecil di bawahnya bila tersedia.
+        // 3b. Fill header abu-abu: membulat HANYA di sudut kiri/kanan atas, sambungan bawah lurus rata.
+        doc.setFillColor(241, 245, 249);
+        doc.roundedRect(marginX, cardTopY, contentWidth, tableHeaderH, tableRadius, tableRadius, 'F');
+        doc.rect(marginX, cardTopY + tableRadius, contentWidth, tableHeaderH - tableRadius, 'F');
+
+        // Teks judul kolom header.
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9);
-        doc.setTextColor(15, 23, 42);
-        doc.text(nameLines, colNameX, y + 16);
-        if (noteLines.length > 0) {
+        doc.setFontSize(8.5);
+        doc.setTextColor(20, 43, 74);
+        const headerTextY = cardTopY + 16;
+        doc.text('Tanggal', colDateX, headerTextY);
+        doc.text('Rincian Item', colNameX, headerTextY);
+        doc.text('Kategori', colCatX, headerTextY);
+        doc.text('Jenis', colStatusX, headerTextY);
+        doc.text('Nominal (Rp)', colAmountRightX, headerTextY, { align: 'right' });
+
+        // Garis horizontal tipis pemisah header dan baris data pertama.
+        doc.setDrawColor(203, 213, 225);
+        doc.setLineWidth(0.6);
+        doc.line(marginX, cardTopY + tableHeaderH, marginX + contentWidth, cardTopY + tableHeaderH);
+
+        // 3c. Baris-baris data (zebra fill baris terakhir mengikuti radius sudut bawah agar tidak bocor).
+        let rowY = cardTopY + tableHeaderH;
+        rowsWithHeights.forEach((row, rIdx) => {
+          const { item, index, nameLines, noteLines, height: rowHeight } = row;
+          const isLastInCard = rIdx === rowsWithHeights.length - 1;
+
+          if (index % 2 === 1) {
+            doc.setFillColor(248, 250, 252);
+            if (isLastInCard) {
+              // Sudut bawah membulat 9pt & sudut atas rata agar tidak keluar dari border kartu.
+              doc.roundedRect(marginX, rowY, contentWidth, rowHeight, tableRadius, tableRadius, 'F');
+              doc.rect(marginX, rowY, contentWidth, tableRadius, 'F');
+            } else {
+              doc.rect(marginX, rowY, contentWidth, rowHeight, 'F');
+            }
+          }
+
+          // Kolom 1: Tanggal item.
           doc.setFont('helvetica', 'normal');
-          doc.setFontSize(7.5);
+          doc.setFontSize(8.5);
           doc.setTextColor(100, 116, 139);
-          doc.text(noteLines, colNameX, y + 16 + nameLines.length * 11);
-        }
+          doc.text(formatDate(item.item_date, dateFormat), colDateX, rowY + 17);
 
-        // Kolom 3: Kategori opsional (dipotong rapi bila terlalu panjang).
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8.5);
-        doc.setTextColor(71, 85, 105);
-        doc.text(String(item.category?.name || '-').slice(0, 17), colCatX, y + 17);
+          // Kolom 2: Nama item beserta catatan tambahan kecil di bawahnya bila tersedia.
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(9);
+          doc.setTextColor(15, 23, 42);
+          doc.text(nameLines, colNameX, rowY + 16);
+          if (noteLines.length > 0) {
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(7.5);
+            doc.setTextColor(100, 116, 139);
+            doc.text(noteLines, colNameX, rowY + 16 + nameLines.length * 11);
+          }
 
-        // Kolom 4: Pil status berwarna lembut (hijau Pemasukan / merah Pengeluaran).
-        const isIncome = item.type === 'income';
-        // Warna latar pil status.
-        if (isIncome) {
-          doc.setFillColor(236, 253, 245);
-        } else {
-          doc.setFillColor(254, 242, 242);
-        }
-        // Menggambar pil kecil membulat di belakang teks jenis.
-        doc.roundedRect(colStatusX, y + 7, 58, 14, 7, 7, 'F');
-        // Menulis label status di tengah pil.
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.5);
-        doc.setTextColor(isIncome ? 22 : 220, isIncome ? 163 : 82, isIncome ? 106 : 82);
-        doc.text(isIncome ? 'Pemasukan' : 'Pengeluaran', colStatusX + 29, y + 16.5, {
-          align: 'center',
+          // Kolom 3: Kategori opsional (dipotong rapi bila terlalu panjang).
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(8.5);
+          doc.setTextColor(71, 85, 105);
+          doc.text(String(item.category?.name || '-').slice(0, 17), colCatX, rowY + 17);
+
+          // Kolom 4: Pil status berwarna lembut (hijau Pemasukan / merah Pengeluaran).
+          const isIncome = item.type === 'income';
+          if (isIncome) {
+            doc.setFillColor(236, 253, 245);
+          } else {
+            doc.setFillColor(254, 242, 242);
+          }
+          doc.roundedRect(colStatusX, rowY + 7, 58, 14, 7, 7, 'F');
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.5);
+          doc.setTextColor(isIncome ? 22 : 220, isIncome ? 163 : 82, isIncome ? 106 : 82);
+          doc.text(isIncome ? 'Pemasukan' : 'Pengeluaran', colStatusX + 29, rowY + 16.5, {
+            align: 'center',
+          });
+
+          // Kolom 5: Nominal Rupiah rata kanan berwarna senada (+ hijau / - merah).
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(9);
+          doc.setTextColor(isIncome ? 22 : 220, isIncome ? 163 : 82, isIncome ? 106 : 82);
+          doc.text(
+            `${isIncome ? '+' : '-'}${formatCurrency(item.amount)}`,
+            colAmountRightX,
+            rowY + 17,
+            { align: 'right' }
+          );
+
+          // Garis pemisah horizontal tipis hanya ANTAR baris (tidak di bawah baris terakhir).
+          if (!isLastInCard) {
+            doc.setDrawColor(226, 232, 240);
+            doc.setLineWidth(0.5);
+            doc.line(marginX, rowY + rowHeight, marginX + contentWidth, rowY + rowHeight);
+          }
+
+          rowY += rowHeight;
         });
 
-        // Kolom 5: Nominal Rupiah rata kanan berwarna senada (+ hijau / - merah).
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9);
-        doc.setTextColor(isIncome ? 22 : 220, isIncome ? 163 : 82, isIncome ? 106 : 82);
-        doc.text(
-          `${isIncome ? '+' : '-'}${formatCurrency(item.amount)}`,
-          colAmountRightX,
-          y + 17,
-          { align: 'right' }
-        );
-
-        // Garis pemisah horizontal tipis di bagian bawah baris.
+        // 3d. Border luar kartu membulat utuh (keempat sudut radius 9pt, #E2E8F0, 0.75pt) menutup tabel rapi.
         doc.setDrawColor(226, 232, 240);
-        doc.setLineWidth(0.5);
-        doc.line(marginX, y + rowHeight, marginX + contentWidth, y + rowHeight);
-        // Geser kursor vertikal ke baris berikutnya.
-        y += rowHeight;
+        doc.setLineWidth(0.75);
+        doc.roundedRect(marginX, cardTopY, contentWidth, totalCardH, tableRadius, tableRadius, 'S');
       });
     }
   }
@@ -699,8 +822,8 @@ export function exportFinancialNoteToFile(
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(100, 116, 139);
-    // Teks hak cipta di sisi kiri.
-    doc.text('© 2026 FinTrack Indonesia', marginX, pageHeight - 25);
+    // Teks halus pembuat dokumen di sisi kiri.
+    doc.text('Dibuat dengan FinTrack · © 2026 FinTrack Indonesia', marginX, pageHeight - 25);
     // Nomor halaman di sisi kanan.
     doc.text(`Halaman ${page} dari ${totalPages}`, marginX + contentWidth, pageHeight - 25, {
       align: 'right',
