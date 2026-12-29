@@ -259,10 +259,10 @@ export default function EditTransactionPage() {
       // Simpan array split tervalidasi untuk payload RPC.
       rpcDestSplits = res.rpcSplits;
     }
-    // Jika pengeluaran dari kantong beralokasi, validasi pembagian alokasi sumber.
+    // Jika pengeluaran dari kantong beralokasi, validasi pembagian alokasi sumber (izinkan pos Target aktif).
     if (type === 'expense' && sourcePocket?.has_allocation) {
       // checkBalance false saat edit karena saldo lama akan dibatalkan otomatis oleh RPC.
-      const res = validateSplitsForRpc(sourceSplits, sourcePocket, numericAmount, 'alokasi sumber', false);
+      const res = validateSplitsForRpc(sourceSplits, sourcePocket, numericAmount, 'alokasi sumber', false, true);
       // Simpan pesan error bila pembagian sumber tidak valid.
       if (res.error) nextErrors.sourceSplits = res.error;
       // Simpan array split sumber tervalidasi.
@@ -272,8 +272,8 @@ export default function EditTransactionPage() {
     if (type === 'transfer') {
       // Validasi pos alokasi asal bila kantong asal memakai fitur alokasi.
       if (sourcePocket?.has_allocation) {
-        // Panggil helper validasi untuk alokasi asal.
-        const resSrc = validateSplitsForRpc(sourceSplits, sourcePocket, numericAmount, 'alokasi asal', false);
+        // Panggil helper validasi untuk alokasi asal (izinkan pos Target aktif).
+        const resSrc = validateSplitsForRpc(sourceSplits, sourcePocket, numericAmount, 'alokasi asal', false, true);
         // Catat error jika alokasi asal belum sesuai.
         if (resSrc.error) nextErrors.sourceSplits = resSrc.error;
         // Simpan array split asal.
@@ -665,6 +665,8 @@ export default function EditTransactionPage() {
                 errorText={fieldErrors.sourceSplits}
                 // Nonaktifkan saat proses simpan berjalan.
                 disabled={submitting}
+                // Izinkan sumber pengeluaran/transfer memakai pos Target aktif (saldo Target ikut berubah).
+                allowLockedAllocations
               />
             )}
 

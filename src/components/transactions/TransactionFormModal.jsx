@@ -161,28 +161,24 @@ export function SplitAllocationEditor({
                 // Label aksesibilitas untuk pembaca layar.
                 ariaLabel={`${title} pos ${idx + 1}`}
                 placeholder="Pilih pos alokasi..."
-                // Susun opsi tiap pos beserta saldo dan penanda kunci bila terikat Target Tabungan.
+                // Susun opsi tiap pos beserta saldo dan info non-blocking bila terhubung Target Tabungan.
                 options={allocations.map((alloc) => {
-                  // Cek apakah pos ini sedang dikunci oleh Target Tabungan aktif.
+                  // Cek apakah pos ini sedang terhubung ke Target Tabungan aktif.
                   const isGoalLinked = Boolean(alloc.lockedByGoalName);
-                  // Hanya kunci untuk transaksi keluar (pengeluaran / sumber transfer).
-                  const locked = isGoalLinked && !allowLockedAllocations;
-                  // Mengembalikan objek opsi untuk FinSelect.
+                  // Mengembalikan objek opsi untuk FinSelect (selalu dapat dipilih).
                   return {
                     // ID pos alokasi sebagai nilai terpilih.
                     value: alloc.id,
                     // Nama pos alokasi beserta keterangan Target bila terhubung.
                     label: isGoalLinked
-                      ? allowLockedAllocations
-                        ? `${alloc.name} (Target: ${alloc.lockedByGoalName})`
-                        : `${alloc.name} (Terkunci)`
+                      ? `${alloc.name} (Target: ${alloc.lockedByGoalName})`
                       : alloc.name,
-                    // Informasi saldo atau nama target yang mengunci pos.
-                    description: locked
-                      ? `Terkunci Target: ${alloc.lockedByGoalName}`
+                    // Informasi saldo saat ini (dan catatan non-blocking bila terhubung Target).
+                    description: isGoalLinked
+                      ? `Saldo: ${formatCurrency(alloc.balance)} · Saldo Target ikut berubah`
                       : `Saldo: ${formatCurrency(alloc.balance)}`,
-                    // Menonaktifkan pos hanya bila tidak diizinkan untuk transaksi ini.
-                    disabled: locked,
+                    // Tetap izinkan pemilihan pos alokasi yang terhubung ke Target aktif.
+                    disabled: false,
                   };
                 })}
               />
@@ -230,6 +226,13 @@ export function SplitAllocationEditor({
                 <Trash2 size={15} />
               </button>
 
+              {/* Info non-blocking saat pos yang dipilih terhubung ke Target Tabungan aktif. */}
+              {selectedAlloc?.lockedByGoalName && (
+                <p className="text-[11px] font-medium text-info-soft-text sm:col-span-3">
+                  Terhubung ke Target {selectedAlloc.lockedByGoalName} — saldo Target ikut berubah.
+                </p>
+              )}
+
               {/* Keterangan tambahan bila saldo pos yang dipilih tidak mencukupi. */}
               {checkBalance &&
                 selectedAlloc &&
@@ -261,13 +264,10 @@ export function SplitAllocationEditor({
           <span>Tambah Pembagian Pos</span>
         </button>
 
-        {/* Tampilkan info gembok jika ada pos alokasi yang sedang dikunci target tabungan. */}
-        {!allowLockedAllocations && allocations.some((a) => Boolean(a.lockedByGoalName)) && (
-          // Penanda singkat alasan beberapa pos alokasi tidak bisa dipilih.
+        {/* Info singkat non-blocking jika ada pos alokasi yang terhubung ke target tabungan. */}
+        {allocations.some((a) => Boolean(a.lockedByGoalName)) && (
           <span className="inline-flex items-center gap-1 text-[11px] text-muted">
-            {/* Ikon gembok kecil. */}
-            <Lock size={11} />
-            Pos Target Tabungan aktif dikunci otomatis
+            Pos Target aktif tetap bisa dipakai — saldo Target ikut berubah.
           </span>
         )}
       </div>
@@ -337,15 +337,6 @@ export function validateSplitsForRpc(
     // Tolak bila pos alokasi tidak ada di daftar kantong ini.
     if (!alloc) {
       return { rpcSplits: null, error: `Pos alokasi ${label} tidak ditemukan pada kantong ini.` };
-    }
-    // Tolak jika pos sedang terkunci oleh target tabungan aktif (kecuali untuk pemasukan / tujuan transfer).
-    if (alloc.lockedByGoalName && !allowLockedAllocations) {
-      return {
-        // Payload dikosongkan karena gagal validasi.
-        rpcSplits: null,
-        // Pesan menyebut nama pos dan nama target yang menguncinya.
-        error: `Pos "${alloc.name}" sedang dikunci Target Tabungan "${alloc.lockedByGoalName}".`,
-      };
     }
     // Bila checkBalance aktif (pengeluaran/transfer baru), pastikan saldo pos mencukupi.
     if (checkBalance && amount > Number(alloc.balance)) {
@@ -648,12 +639,13 @@ export default function TransactionFormModal({
 
     // Validasi pembagian alokasi sumber (termasuk cek saldo) bila pengeluaran dari kantong beralokasi.
     if (type === 'expense' && sourcePocket?.has_allocation) {
-      // checkBalance bernilai true agar pengeluaran tidak melebihi saldo pos.
+      // checkBalance bernilai true agar pengeluaran tidak melebihi saldo pos; pos Target aktif diizinkan.
       const check = validateSplitsForRpc(
         sourceSplits,
         sourcePocket,
         numericAmount,
         'alokasi sumber',
+        true,
         true
       );
       // Simpan pesan error bila pembagian sumber belum valid.
@@ -666,12 +658,13 @@ export default function TransactionFormModal({
     if (type === 'transfer') {
       // Cek saldo pos asal bila kantong asal memiliki fitur alokasi.
       if (sourcePocket?.has_allocation) {
-        // checkBalance bernilai true untuk pos asal yang dananya dikurangi.
+        // checkBalance bernilai true untuk pos asal yang dananya dikurangi; pos Target aktif diizinkan.
         const checkSrc = validateSplitsForRpc(
           sourceSplits,
           sourcePocket,
           numericAmount,
           'alokasi asal',
+          true,
           true
         );
         // Catat error alokasi asal bila ada.
@@ -1156,6 +1149,8 @@ export default function TransactionFormModal({
                     errorText={fieldErrors.sourceSplits}
                     // Nonaktifkan editor saat sedang menyimpan.
                     disabled={submitting}
+                    // Izinkan sumber pengeluaran/transfer memakai pos Target aktif (saldo Target ikut berubah).
+                    allowLockedAllocations
                   />
                 )}
 
