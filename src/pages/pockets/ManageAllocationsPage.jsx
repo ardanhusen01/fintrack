@@ -56,8 +56,8 @@ const INPUT_ERROR_CLASS = 'border-expense focus:border-expense focus:ring-expens
 // Nilai khusus di dropdown pemindahan saldo bila pengguna ingin mengatur sisa dana manual.
 const UNALLOCATED_TARGET = '__UNALLOCATED__';
 
-// Helper membuat satu baris pos alokasi kosong dengan key unik untuk React.
-function createEmptyRow() {
+// Helper membuat satu baris pos alokasi kosong dengan key unik untuk React (default saldo Rp 0).
+function createEmptyRow(defaultAmountInput = '0') {
   // Menggunakan crypto.randomUUID jika tersedia, atau kombinasi waktu + acak sebagai cadangan.
   const key =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -71,8 +71,8 @@ function createEmptyRow() {
     id: null,
     // Nama pos alokasi.
     name: '',
-    // Nominal dalam bentuk teks ribuan.
-    amountInput: '',
+    // Nominal dalam bentuk teks ribuan (default '0' agar pos baru Rp 0 bisa langsung disimpan).
+    amountInput: defaultAmountInput,
     // Informasi target tabungan aktif yang mengunci baris ini (null jika bebas).
     lockedByGoal: null,
   };
@@ -543,9 +543,10 @@ export default function ManageAllocationsPage() {
             <form onSubmit={handleSubmit} className="space-y-5 p-6 sm:p-8" noValidate>
               {/* Instruksi singkat aturan keseimbangan alokasi dan kunci target aktif. */}
               <p className="text-sm leading-relaxed text-muted">
-                Bagi seluruh saldo kantong ke pos alokasi hingga sisa dana menjadi Rp 0. Pos yang
-                terikat pada Target Tabungan aktif tidak dapat dihapus atau diubah nominalnya dari
-                halaman ini.
+                Bagi seluruh saldo kantong ke pos alokasi hingga sisa dana menjadi Rp 0. Anda juga
+                dapat membuat pos alokasi baru dengan saldo Rp 0 selama total seluruh alokasi tetap
+                sama dengan saldo kantong. Pos yang terikat pada Target Tabungan aktif tidak dapat
+                dihapus atau diubah nominalnya dari halaman ini.
               </p>
 
               {/* Kotak peringatan merah jika validasi gagal atau server menolak penyimpanan. */}

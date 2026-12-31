@@ -492,8 +492,13 @@ export default function PocketDetailPage() {
               {transactions.map((tx) => {
                 // Mengecek apakah transaksi bertipe transfer internal.
                 const isTransfer = tx.type === 'transfer';
-                // Mengecek apakah kantong ini menjadi penerima pada transfer tersebut.
-                const isIncomingTransfer = isTransfer && tx.to_pocket_id === pocket.id;
+                // Mengecek apakah transfer dilakukan antar pos alokasi di kantong yang sama.
+                const isSamePocketTransfer = Boolean(
+                  tx.isSamePocketTransfer || (isTransfer && tx.pocket_id === tx.to_pocket_id)
+                );
+                // Mengecek apakah kantong ini menjadi penerima pada transfer antar kantong berbeda.
+                const isIncomingTransfer =
+                  isTransfer && !isSamePocketTransfer && tx.to_pocket_id === pocket.id;
                 // Memilih ikon panah ganda untuk transfer, atau ikon kategori untuk pemasukan/pengeluaran.
                 const CatIcon = isTransfer ? ArrowLeftRight : getCategoryIcon(tx.category?.icon);
                 // Menentukan warna teks nominal sesuai jenis dan arah transaksi.
@@ -502,9 +507,11 @@ export default function PocketDetailPage() {
                     ? 'text-income'
                     : tx.type === 'expense'
                       ? 'text-expense'
-                      : isIncomingTransfer
-                        ? 'text-accent'
-                        : 'text-foreground';
+                      : isSamePocketTransfer
+                        ? 'text-muted'
+                        : isIncomingTransfer
+                          ? 'text-accent'
+                          : 'text-foreground';
 
                 // Merender baris tautan menuju detail transaksi.
                 return (
@@ -526,21 +533,27 @@ export default function PocketDetailPage() {
                         {/* Baris metadata tanggal dan kategori/arah transfer. */}
                         <p className="text-xs text-muted">
                           {formatDate(tx.transaction_date, dateFormat)} ·{' '}
-                          {isTransfer
-                            ? isIncomingTransfer
-                              ? `Dari ${tx.pocketName}`
-                              : `Ke ${tx.toPocketName}`
-                            : `${getTransactionTypeLabel(tx.type)} · ${tx.category?.name || '-'}`}
+                          {isSamePocketTransfer
+                            ? tx.allocationRoute
+                              ? `Antar Alokasi · ${tx.allocationRoute}`
+                              : 'Pindah Antar Alokasi'
+                            : isTransfer
+                              ? isIncomingTransfer
+                                ? `Dari ${tx.pocketName}`
+                                : `Ke ${tx.toPocketName}`
+                              : `${getTransactionTypeLabel(tx.type)} · ${tx.category?.name || '-'}`}
                         </p>
                       </div>
                     </div>
 
                     {/* Sisi kanan: nominal bertanda +/- dengan warna sesuai jenis transaksi. */}
                     <p className={`shrink-0 tabular-nums text-sm font-bold ${amountClass}`}>
-                      {/* Transfer menampilkan +/- sesuai arah masuk/keluar kantong ini. */}
-                      {isTransfer
-                        ? `${isIncomingTransfer ? '+' : '-'}${formatCurrency(tx.amount)}`
-                        : formatSignedCurrency(tx.amount, tx.type)}
+                      {/* Transfer sesama kantong bersifat netral (tidak mengubah saldo total kantong). */}
+                      {isSamePocketTransfer
+                        ? formatCurrency(tx.amount)
+                        : isTransfer
+                          ? `${isIncomingTransfer ? '+' : '-'}${formatCurrency(tx.amount)}`
+                          : formatSignedCurrency(tx.amount, tx.type)}
                     </p>
                   </Link>
                 );

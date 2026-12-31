@@ -259,6 +259,8 @@ export function translatePocketError(error) {
     msg.includes('mengunci dana') ||
     msg.includes('sudah terpakai') ||
     msg.includes('sudah dihapus') ||
+    msg.includes('sudah ada di') ||
+    msg.includes('masih ada di') ||
     msg.includes('harus berbeda') ||
     msg.includes('hanya berlaku') ||
     msg.includes('hanya dapat') ||

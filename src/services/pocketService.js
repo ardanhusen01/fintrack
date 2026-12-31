@@ -219,18 +219,47 @@ export async function fetchPocketDetail(userId, pocketId) {
   let totalTransferIn = 0;
   let totalTransferOut = 0;
 
+  // Ambil rute alokasi khusus transaksi pindah saldo antar alokasi dalam kantong yang sama.
+  const samePocketTxIds = (txRes.data || [])
+    .filter((tx) => tx.type === 'transfer' && tx.pocket_id === tx.to_pocket_id)
+    .map((tx) => tx.id);
+
+  const samePocketRouteMap = new Map();
+  if (samePocketTxIds.length > 0) {
+    const { data: splitRows } = await supabase
+      .from('transaction_allocation_splits')
+      .select('transaction_id, direction, allocation_name')
+      .eq('user_id', userId)
+      .in('transaction_id', samePocketTxIds);
+
+    const grouped = new Map();
+    for (const row of splitRows || []) {
+      const entry = grouped.get(row.transaction_id) || { src: [], dst: [] };
+      const label = row.allocation_name || 'Alokasi';
+      if (row.direction === 'source') entry.src.push(label);
+      else entry.dst.push(label);
+      grouped.set(row.transaction_id, entry);
+    }
+    for (const [txId, entry] of grouped.entries()) {
+      if (entry.src.length > 0 || entry.dst.length > 0) {
+        samePocketRouteMap.set(txId, `${entry.src.join(', ') || '-'} → ${entry.dst.join(', ') || '-'}`);
+      }
+    }
+  }
+
   // Melengkapi tiap baris transaksi sambil menjumlahkan statistik kantong.
   const transactions = (txRes.data || []).map((tx) => {
     // Mengonversi nominal dari string numeric database menjadi angka JavaScript.
     const amount = Number(tx.amount) || 0;
+    const isSamePocketTransfer = tx.type === 'transfer' && tx.pocket_id === tx.to_pocket_id;
     // Jika pemasukan, tambahkan ke total pemasukan kantong.
     if (tx.type === 'income') {
       totalIncome += amount;
     // Jika pengeluaran, tambahkan ke total pengeluaran kantong.
     } else if (tx.type === 'expense') {
       totalExpense += amount;
-    // Jika transfer, bedakan apakah kantong ini sebagai penerima atau pengirim.
-    } else if (tx.type === 'transfer') {
+    // Jika transfer antar kantong berbeda, bedakan penerima atau pengirim (sesama kantong tidak mengubah total saldo kantong).
+    } else if (tx.type === 'transfer' && !isSamePocketTransfer) {
       if (tx.to_pocket_id === pocketId) {
         totalTransferIn += amount;
       } else if (tx.pocket_id === pocketId) {
@@ -242,6 +271,10 @@ export async function fetchPocketDetail(userId, pocketId) {
     return {
       // Menyalin semua properti transaksi.
       ...tx,
+      // Penanda transfer antar alokasi dalam kantong yang sama.
+      isSamePocketTransfer,
+      // Rute nama alokasi (mis. "Gaji → Tabungan") bila transfer sesama kantong.
+      allocationRoute: samePocketRouteMap.get(tx.id) || null,
       // Menyertakan objek kategori jika bukan transfer.
       category: tx.category_id ? categoryMap.get(tx.category_id) || null : null,
       // Menyertakan nama kantong asal.

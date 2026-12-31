@@ -20,7 +20,7 @@ import {
   fetchTransactionFormContext,
 } from '../../services/transactionService';
 // Mengimpor helper format nominal rupiah dan pengubah teks ribuan menjadi angka murni.
-import { formatCurrency, parseCurrencyInput, roundCurrency, sumCurrencies } from '../../utils/formatters';
+import { formatCurrency, parseCurrencyInput, roundCurrency, sumCurrencies, toCents } from '../../utils/formatters';
 
 // Kelas CSS standar untuk kolom input, select, dan textarea (min-h 44px & text-base di mobile cegah auto-zoom iOS).
 export const TX_INPUT_CLASS =
@@ -43,8 +43,11 @@ export function getTodayIsoDate() {
   return `${y}-${m}-${d}`;
 }
 
+// Nilai sentinel khusus di dropdown pos alokasi Pemasukan untuk membuat pos baru atomik.
+export const CREATE_NEW_ALLOC_VALUE = '__FIN_CREATE_NEW_ALLOC__';
+
 // Helper untuk membuat satu baris pembagian pos alokasi kosong dengan key unik React.
-export function createEmptySplitRow(allocationId = '', amountInput = '') {
+export function createEmptySplitRow(allocationId = '', amountInput = '', newAllocationName = '') {
   // Gunakan crypto.randomUUID bila didukung browser, jika tidak pakai gabungan waktu dan acak.
   const key =
     // Cek ketersediaan API crypto.randomUUID di lingkungan browser.
@@ -53,8 +56,8 @@ export function createEmptySplitRow(allocationId = '', amountInput = '') {
       ? crypto.randomUUID()
       // Alternatif pembuatan key unik dari timestamp dan teks acak.
       : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  // Kembalikan objek baris split berisi kunci unik, id alokasi, dan teks nominal.
-  return { key, allocationId, amountInput };
+  // Kembalikan objek baris split berisi kunci unik, id alokasi, teks nominal, dan nama pos baru opsional.
+  return { key, allocationId, amountInput, newAllocationName };
 }
 
 // Komponen reusable editor pembagian pos alokasi (dipakai di modal tambah & halaman ubah transaksi).
@@ -77,18 +80,29 @@ export function SplitAllocationEditor({
   disabled = false,
   // Jika true (mis. Pemasukan / tujuan transfer), alokasi milik Target aktif tetap boleh dipilih.
   allowLockedAllocations = false,
+  // Jika true (KHUSUS Pemasukan), sediakan opsi "+ Buat Alokasi Baru" langsung dari dropdown.
+  allowCreateNew = false,
+  // Daftar ID pos alokasi yang sedang dipakai sebagai sumber (untuk transfer sesama kantong).
+  excludedAllocationIds = [],
 }) {
   // Daftar pos alokasi milik kantong yang dipilih (array kosong bila tidak ada).
   const allocations = pocket?.allocations || [];
+  const excludedSet = new Set(excludedAllocationIds || []);
+  const existingNameSet = new Set(allocations.map((a) => (a.name || '').trim().toLowerCase()));
   // Menjumlahkan seluruh nominal dalam satuan sen (bebas bug floating-point 0.1 + 0.2).
   const splitSum = sumCurrencies(splits.map((row) => parseCurrencyInput(row.amountInput)));
   // Menghitung sisa nominal transaksi yang belum teralokasi (0 berarti sudah pas).
   const remaining = roundCurrency(totalAmount - splitSum);
 
-  // Memperbarui satu nilai field (allocationId atau amountInput) pada baris tertentu.
+  // Memperbarui satu nilai field pada baris tertentu.
   const updateRow = (key, field, value) => {
     // Salin array sambil mengganti field hanya pada baris yang key-nya cocok.
     onChangeSplits(splits.map((row) => (row.key === key ? { ...row, [field]: value } : row)));
+  };
+
+  // Memperbarui beberapa field sekaligus pada satu baris.
+  const updateRowFields = (key, patch) => {
+    onChangeSplits(splits.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   };
 
   // Menambahkan baris pembagian pos baru (otomatis mengisi sisa nominal jika masih positif).
@@ -146,41 +160,62 @@ export function SplitAllocationEditor({
       {/* Daftar baris pemilihan pos alokasi, input nominal, dan tombol hapus baris. */}
       <div className="space-y-2">
         {splits.map((row, idx) => {
+          const isCreateNew = allowCreateNew && row.allocationId === CREATE_NEW_ALLOC_VALUE;
+          const isExcludedSelected = Boolean(row.allocationId) && excludedSet.has(row.allocationId);
           // Cari data lengkap pos alokasi yang sedang dipilih pada baris ini.
-          const selectedAlloc = allocations.find((a) => a.id === row.allocationId);
+          const selectedAlloc = isCreateNew
+            ? null
+            : allocations.find((a) => a.id === row.allocationId);
+          const trimmedNewName = (row.newAllocationName || '').trim();
+          const isDuplicateExistingName =
+            isCreateNew && Boolean(trimmedNewName) && existingNameSet.has(trimmedNewName.toLowerCase());
+
+          const selectOptions = allocations.map((alloc) => {
+            const isGoalLinked = Boolean(alloc.lockedByGoalName);
+            const isExcluded = excludedSet.has(alloc.id);
+            return {
+              value: alloc.id,
+              label: isGoalLinked
+                ? `${alloc.name} (Target: ${alloc.lockedByGoalName})`
+                : alloc.name,
+              description: isExcluded
+                ? `Saldo: ${formatCurrency(alloc.balance)} · Dipakai sebagai pos asal`
+                : isGoalLinked
+                  ? `Saldo: ${formatCurrency(alloc.balance)} · Saldo Target ikut berubah`
+                  : `Saldo: ${formatCurrency(alloc.balance)}`,
+              disabled: isExcluded,
+            };
+          });
+
+          if (allowCreateNew) {
+            selectOptions.push({
+              value: CREATE_NEW_ALLOC_VALUE,
+              label: '+ Buat Alokasi Baru',
+              description: 'Buat pos baru dan langsung isi nominal pemasukan ini',
+              disabled: false,
+            });
+          }
+
           return (
             // Grid responsif: menumpuk di layar kecil, 3 kolom sejajar di layar sm ke atas.
             <div key={row.key} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_150px_36px] sm:items-center">
               {/* Dropdown pemilih pos alokasi di dalam kantong dengan gaya popover membulat. */}
               <FinSelect
                 value={row.allocationId}
-                // Simpan id pos alokasi terpilih pada baris ini.
-                onChange={(val) => updateRow(row.key, 'allocationId', val)}
+                // Simpan id pos alokasi terpilih pada baris ini (bersihkan nama baru jika pilih pos lama).
+                onChange={(val) =>
+                  updateRowFields(row.key, {
+                    allocationId: val,
+                    newAllocationName:
+                      val === CREATE_NEW_ALLOC_VALUE ? row.newAllocationName || '' : '',
+                  })
+                }
                 // Nonaktifkan dropdown saat formulir sedang disimpan.
                 disabled={disabled}
                 // Label aksesibilitas untuk pembaca layar.
                 ariaLabel={`${title} pos ${idx + 1}`}
                 placeholder="Pilih pos alokasi..."
-                // Susun opsi tiap pos beserta saldo dan info non-blocking bila terhubung Target Tabungan.
-                options={allocations.map((alloc) => {
-                  // Cek apakah pos ini sedang terhubung ke Target Tabungan aktif.
-                  const isGoalLinked = Boolean(alloc.lockedByGoalName);
-                  // Mengembalikan objek opsi untuk FinSelect (selalu dapat dipilih).
-                  return {
-                    // ID pos alokasi sebagai nilai terpilih.
-                    value: alloc.id,
-                    // Nama pos alokasi beserta keterangan Target bila terhubung.
-                    label: isGoalLinked
-                      ? `${alloc.name} (Target: ${alloc.lockedByGoalName})`
-                      : alloc.name,
-                    // Informasi saldo saat ini (dan catatan non-blocking bila terhubung Target).
-                    description: isGoalLinked
-                      ? `Saldo: ${formatCurrency(alloc.balance)} · Saldo Target ikut berubah`
-                      : `Saldo: ${formatCurrency(alloc.balance)}`,
-                    // Tetap izinkan pemilihan pos alokasi yang terhubung ke Target aktif.
-                    disabled: false,
-                  };
-                })}
+                options={selectOptions}
               />
 
               {/* Input nominal untuk pos alokasi ini dengan awalan 'Rp'. */}
@@ -226,6 +261,38 @@ export function SplitAllocationEditor({
                 <Trash2 size={15} />
               </button>
 
+              {/* Input nama pos alokasi baru (KHUSUS mode Pemasukan saat pilih "+ Buat Alokasi Baru"). */}
+              {isCreateNew && (
+                <div className="space-y-1 sm:col-span-3">
+                  <input
+                    type="text"
+                    value={row.newAllocationName || ''}
+                    onChange={(e) => updateRow(row.key, 'newAllocationName', e.target.value)}
+                    placeholder="Nama pos alokasi baru (mis. Tabungan Liburan)"
+                    maxLength={60}
+                    disabled={disabled}
+                    aria-label={`Nama pos alokasi baru ${idx + 1}`}
+                    className={`${TX_INPUT_CLASS} ${isDuplicateExistingName ? TX_INPUT_ERROR_CLASS : ''}`}
+                  />
+                  {isDuplicateExistingName ? (
+                    <p className="text-[11px] font-medium text-expense-soft-text">
+                      Pos &ldquo;{trimmedNewName}&rdquo; sudah ada di kantong ini. Pilih langsung dari daftar di atas.
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-muted">
+                      Pos alokasi baru akan dibuat otomatis dan langsung terisi saat pemasukan disimpan.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Peringatan jika pos tujuan sama dengan pos asal pada pindah saldo sesama kantong. */}
+              {isExcludedSelected && (
+                <p className="text-[11px] font-medium text-expense-soft-text sm:col-span-3">
+                  Pos alokasi tujuan harus berbeda dari pos alokasi asal.
+                </p>
+              )}
+
               {/* Info non-blocking saat pos yang dipilih terhubung ke Target Tabungan aktif. */}
               {selectedAlloc?.lockedByGoalName && (
                 <p className="text-[11px] font-medium text-info-soft-text sm:col-span-3">
@@ -236,7 +303,7 @@ export function SplitAllocationEditor({
               {/* Keterangan tambahan bila saldo pos yang dipilih tidak mencukupi. */}
               {checkBalance &&
                 selectedAlloc &&
-                parseCurrencyInput(row.amountInput) > Number(selectedAlloc.balance) && (
+                toCents(parseCurrencyInput(row.amountInput)) > toCents(Number(selectedAlloc.balance)) && (
                   // Teks peringatan saldo pos tidak cukup membentang 3 kolom di layar sm ke atas.
                   <p className="text-[11px] font-medium text-expense-soft-text sm:col-span-3">
                     Saldo pos &ldquo;{selectedAlloc.name}&rdquo; hanya{' '}
@@ -288,7 +355,8 @@ export function validateSplitsForRpc(
   expectedAmount,
   label,
   checkBalance,
-  allowLockedAllocations = false
+  allowLockedAllocations = false,
+  allowCreateNew = false
 ) {
   // Jika kantong tidak mengaktifkan fitur alokasi, tidak perlu mengirim splits.
   if (!pocket?.has_allocation) {
@@ -304,10 +372,13 @@ export function validateSplitsForRpc(
 
   // Set untuk mendeteksi agar tidak ada pos alokasi yang dipilih dua kali.
   const seen = new Set();
-  // Penampung format payload RPC: [{ allocation_id, amount }].
+  const seenNewNames = new Set();
+  const existingLowerMap = new Map(
+    (pocket.allocations || []).map((a) => [(a.name || '').trim().toLowerCase(), a.name])
+  );
+  // Penampung format payload RPC: [{ allocation_id, amount }] atau [{ new_allocation_name, amount }].
   const rpcSplits = [];
-  // Akumulasi total nominal seluruh baris split.
-  let sum = 0;
+  const amounts = [];
 
   // Periksa setiap baris pembagian satu per satu.
   for (const row of splits) {
@@ -316,13 +387,6 @@ export function validateSplitsForRpc(
       // Hentikan validasi jika ada baris belum memilih pos.
       return { rpcSplits: null, error: `Semua baris pos alokasi ${label} wajib dipilih.` };
     }
-    // Tolak jika pos alokasi yang sama dipilih ganda.
-    if (seen.has(row.allocationId)) {
-      // Hentikan validasi jika id pos duplikat.
-      return { rpcSplits: null, error: `Pos alokasi ${label} tidak boleh dipilih ganda.` };
-    }
-    // Tandai id pos ini sudah digunakan.
-    seen.add(row.allocationId);
 
     // Ubah teks nominal ribuan menjadi angka murni dan pastikan lebih dari nol.
     const amount = parseCurrencyInput(row.amountInput);
@@ -332,14 +396,52 @@ export function validateSplitsForRpc(
       return { rpcSplits: null, error: `Nominal pembagian ${label} harus lebih dari Rp 0.` };
     }
 
+    if (row.allocationId === CREATE_NEW_ALLOC_VALUE) {
+      if (!allowCreateNew) {
+        return {
+          rpcSplits: null,
+          error: 'Pembuatan pos alokasi baru hanya tersedia pada transaksi Pemasukan.',
+        };
+      }
+      const newName = (row.newAllocationName || '').trim();
+      if (!newName) {
+        return { rpcSplits: null, error: 'Masukkan nama pos alokasi baru terlebih dahulu.' };
+      }
+      const lowerName = newName.toLowerCase();
+      if (existingLowerMap.has(lowerName)) {
+        return {
+          rpcSplits: null,
+          error: `Pos alokasi "${existingLowerMap.get(lowerName)}" sudah ada di kantong ini. Silakan pilih dari daftar.`,
+        };
+      }
+      if (seenNewNames.has(lowerName)) {
+        return {
+          rpcSplits: null,
+          error: 'Nama pos alokasi baru tidak boleh kembar di lebih dari satu baris.',
+        };
+      }
+      seenNewNames.add(lowerName);
+      amounts.push(amount);
+      rpcSplits.push({ new_allocation_name: newName, amount });
+      continue;
+    }
+
+    // Tolak jika pos alokasi yang sama dipilih ganda.
+    if (seen.has(row.allocationId)) {
+      // Hentikan validasi jika id pos duplikat.
+      return { rpcSplits: null, error: `Pos alokasi ${label} tidak boleh dipilih ganda.` };
+    }
+    // Tandai id pos ini sudah digunakan.
+    seen.add(row.allocationId);
+
     // Pastikan id pos alokasi memang milik kantong yang sedang dipilih.
     const alloc = (pocket.allocations || []).find((a) => a.id === row.allocationId);
     // Tolak bila pos alokasi tidak ada di daftar kantong ini.
     if (!alloc) {
       return { rpcSplits: null, error: `Pos alokasi ${label} tidak ditemukan pada kantong ini.` };
     }
-    // Bila checkBalance aktif (pengeluaran/transfer baru), pastikan saldo pos mencukupi.
-    if (checkBalance && amount > Number(alloc.balance)) {
+    // Bila checkBalance aktif (pengeluaran/transfer baru), pastikan saldo pos mencukupi (presisi sen).
+    if (checkBalance && toCents(amount) > toCents(Number(alloc.balance))) {
       return {
         // Payload dikosongkan karena saldo tidak mencukupi.
         rpcSplits: null,
@@ -348,14 +450,15 @@ export function validateSplitsForRpc(
       };
     }
 
-    // Tambahkan nominal baris ke total akumulasi.
-    sum += amount;
+    // Tambahkan nominal baris ke daftar akumulasi presisi 2 desimal.
+    amounts.push(amount);
     // Masukkan item valid ke payload yang siap dikirim ke database.
     rpcSplits.push({ allocation_id: row.allocationId, amount });
   }
 
-  // Total pembagian harus sama persis dengan nominal transaksi utama.
-  if (sum !== expectedAmount) {
+  const sum = sumCurrencies(amounts);
+  // Total pembagian harus sama persis dengan nominal transaksi utama (dalam satuan sen).
+  if (toCents(sum) !== toCents(expectedAmount)) {
     return {
       // Payload dikosongkan karena jumlah split tidak cocok.
       rpcSplits: null,
@@ -539,14 +642,15 @@ export default function TransactionFormModal({
 
   // Mengubah kantong sumber dan mereset baris pembagian pos alokasi terkait.
   const handleChangePocket = (nextId) => {
+    const nextPocket = context.pockets.find((p) => p.id === nextId) || null;
     // Simpan id kantong utama yang baru.
     setPocketId(nextId);
     // Reset baris split sumber agar tidak merujuk pos dari kantong lama.
     setSourceSplits([createEmptySplitRow()]);
     // Reset baris split tujuan.
     setDestinationSplits([createEmptySplitRow()]);
-    // Kosongkan kantong tujuan jika kebetulan menjadi sama dengan kantong asal.
-    if (toPocketId === nextId) {
+    // Kosongkan kantong tujuan hanya jika sama dengan kantong asal DAN tidak ber-alokasi.
+    if (toPocketId === nextId && !nextPocket?.has_allocation) {
       setToPocketId('');
     }
   };
@@ -584,6 +688,9 @@ export default function TransactionFormModal({
       nextErrors.pocket = 'Pilih kantong terlebih dahulu.';
     }
 
+    // Penanda pindah saldo antar pos alokasi dalam kantong yang sama.
+    const isSamePocketTransfer = type === 'transfer' && Boolean(toPocketId) && toPocketId === pocketId;
+
     // Validasi spesifik sesuai jenis transaksi.
     if (type === 'income' || type === 'expense') {
       // Kategori wajib dipilih untuk pemasukan dan pengeluaran.
@@ -599,15 +706,15 @@ export default function TransactionFormModal({
         )}).`;
       }
     } else {
-      // Untuk pindah saldo, kantong tujuan wajib diisi.
+      // Untuk pindah saldo, kantong tujuan wajib diisi; boleh sama dengan kantong asal bila ber-alokasi.
       if (!toPocketId) {
         nextErrors.toPocket = 'Pilih kantong tujuan pindah saldo.';
-      } else if (toPocketId === pocketId) {
-        // Kantong asal dan tujuan tidak boleh sama.
-        nextErrors.toPocket = 'Kantong asal dan tujuan harus berbeda.';
+      } else if (isSamePocketTransfer && !sourcePocket?.has_allocation) {
+        nextErrors.toPocket =
+          'Pindah saldo pada kantong yang sama hanya tersedia untuk kantong ber-alokasi.';
       }
-      // Pastikan saldo kantong asal mencukupi untuk dipindahkan.
-      if (sourcePocket && numericAmount > Number(sourcePocket.current_balance)) {
+      // Pastikan saldo kantong asal mencukupi untuk transfer antar kantong berbeda.
+      if (!isSamePocketTransfer && sourcePocket && numericAmount > Number(sourcePocket.current_balance)) {
         // Tampilkan pesan saldo kantong asal tidak cukup.
         nextErrors.amount = `Saldo kantong asal tidak mencukupi (tersedia ${formatCurrency(
           sourcePocket.current_balance
@@ -620,15 +727,16 @@ export default function TransactionFormModal({
     // Variabel penampung payload pembagian pos alokasi tujuan.
     let rpcDestSplits = null;
 
-    // Validasi pembagian alokasi tujuan bila pemasukan masuk ke kantong beralokasi.
+    // Validasi pembagian alokasi tujuan bila pemasukan masuk ke kantong beralokasi (mendukung "+ Buat Alokasi Baru").
     if (type === 'income' && sourcePocket?.has_allocation) {
-      // Periksa kecocokan pembagian tanpa cek saldo & izinkan alokasi milik Target aktif.
+      // Periksa kecocokan pembagian tanpa cek saldo, izinkan pos Target aktif & pembuatan pos baru.
       const check = validateSplitsForRpc(
         destinationSplits,
         sourcePocket,
         numericAmount,
         'alokasi tujuan',
         false,
+        true,
         true
       );
       // Simpan pesan error bila ada masalah pembagian.
@@ -688,6 +796,14 @@ export default function TransactionFormModal({
         // Simpan array split tujuan yang valid.
         rpcDestSplits = checkDst.rpcSplits;
       }
+      // Pada transfer sesama kantong, pos alokasi tujuan tidak boleh tumpang tindih dengan pos alokasi asal.
+      if (isSamePocketTransfer && rpcSourceSplits && rpcDestSplits) {
+        const srcIds = new Set(rpcSourceSplits.map((s) => s.allocation_id));
+        const hasOverlap = rpcDestSplits.some((d) => srcIds.has(d.allocation_id));
+        if (hasOverlap) {
+          nextErrors.destSplits = 'Pilih pos alokasi tujuan yang berbeda dari pos alokasi asal.';
+        }
+      }
     }
 
     // Jika ada error validasi, hentikan pengiriman dan tampilkan peringatan.
@@ -728,6 +844,15 @@ export default function TransactionFormModal({
         // Rincian pembagian alokasi tujuan.
         destinationSplits: rpcDestSplits,
       });
+      // Susun nama kantong/alokasi yang jelas untuk toast (hindari "BCA → BCA" saat sesama kantong).
+      const allocMap = new Map((sourcePocket?.allocations || []).map((a) => [a.id, a.name]));
+      const srcAllocLabel = isSamePocketTransfer
+        ? (rpcSourceSplits || []).map((s) => allocMap.get(s.allocation_id) || 'Alokasi').join(', ')
+        : '';
+      const dstAllocLabel = isSamePocketTransfer
+        ? (rpcDestSplits || []).map((d) => allocMap.get(d.allocation_id) || 'Alokasi').join(', ')
+        : '';
+
       // Tampilkan pop-up toast sukses hanya setelah database benar-benar berhasil menyimpan.
       notifyTransaction({
         // Menandai ini transaksi baru.
@@ -738,10 +863,14 @@ export default function TransactionFormModal({
         amount: numericAmount,
         // Nama transaksi untuk keterangan tambahan.
         title: title.trim(),
-        // Nama kantong utama (sumber/tujuan).
-        pocketName: sourcePocket?.name || '',
-        // Nama kantong tujuan khusus pindah saldo.
-        toPocketName: destPocket?.name || '',
+        // Nama kantong utama (sumber/tujuan) beserta nama pos alokasi bila sesama kantong.
+        pocketName: isSamePocketTransfer
+          ? `${sourcePocket?.name || ''} (${srcAllocLabel})`
+          : sourcePocket?.name || '',
+        // Nama kantong tujuan khusus pindah saldo beserta nama pos alokasi bila sesama kantong.
+        toPocketName: isSamePocketTransfer
+          ? `${destPocket?.name || ''} (${dstAllocLabel})`
+          : destPocket?.name || '',
       });
       // Panggil callback induk (jika diberikan) agar daftar transaksi/saldo langsung diperbarui.
       await onSaved?.(created);
@@ -825,7 +954,7 @@ export default function TransactionFormModal({
               <p className="text-xs text-muted">
                 {type === 'transfer'
                   // Penjelasan khusus pindah saldo tidak mengubah total kekayaan.
-                  ? 'Memindahkan dana antar kantong tanpa mengubah total kekayaan atau arus kas.'
+                  ? 'Memindahkan dana antar kantong atau antar pos alokasi tanpa mengubah total kekayaan atau arus kas.'
                   // Penjelasan umum untuk pemasukan dan pengeluaran.
                   : 'Saldo kantong dan pos alokasi akan diperbarui otomatis.'}
               </p>
@@ -1103,18 +1232,20 @@ export default function TransactionFormModal({
                         disabled={submitting}
                         hasError={Boolean(fieldErrors.toPocket)}
                         placeholder="Pilih kantong tujuan..."
-                        // Kecualikan kantong asal agar tidak bisa pindah saldo ke kantong yang sama.
+                        // Izinkan memilih kantong yang sama bila kantong tersebut memakai fitur alokasi.
                         options={context.pockets
-                          // Buang kantong asal dari daftar pilihan tujuan.
-                          .filter((p) => p.id !== pocketId)
-                          // Ubah tiap kantong tersisa menjadi objek opsi FinSelect.
+                          .filter((p) => p.id !== pocketId || p.has_allocation)
+                          // Ubah tiap kantong tersedia menjadi objek opsi FinSelect.
                           .map((p) => ({
                             // ID kantong tujuan.
                             value: p.id,
                             // Nama kantong tujuan.
                             label: p.name,
-                            // Informasi saldo kantong tujuan saat ini.
-                            description: `Saldo: ${formatCurrency(p.current_balance)}`,
+                            // Informasi saldo + penanda antar alokasi bila sama dengan kantong asal.
+                            description:
+                              p.id === pocketId
+                                ? `Saldo: ${formatCurrency(p.current_balance)} · Antar alokasi (kantong sama)`
+                                : `Saldo: ${formatCurrency(p.current_balance)}`,
                             // Warna identitas kantong tujuan.
                             colorDot: p.color || '#142B4A',
                           }))}
@@ -1154,9 +1285,9 @@ export default function TransactionFormModal({
                   />
                 )}
 
-                {/* Pembagian Pos Alokasi Tujuan (Pemasukan ke kantong ber-alokasi). */}
+                {/* Pembagian Pos Alokasi Tujuan (Pemasukan ke kantong ber-alokasi, mendukung + Buat Alokasi Baru). */}
                 {type === 'income' && sourcePocket?.has_allocation && (
-                  // Editor split tujuan untuk dana masuk (tanpa batas saldo).
+                  // Editor split tujuan untuk dana masuk (tanpa batas saldo, boleh buat pos baru).
                   <SplitAllocationEditor
                     // Judul editor menyertakan nama kantong penerima.
                     title={`Pos Alokasi Tujuan (${sourcePocket.name})`}
@@ -1174,6 +1305,8 @@ export default function TransactionFormModal({
                     disabled={submitting}
                     // Izinkan pemasukan masuk ke alokasi yang terhubung ke Target aktif.
                     allowLockedAllocations
+                    // Khusus Pemasukan: izinkan buat pos alokasi baru langsung dari dropdown.
+                    allowCreateNew
                   />
                 )}
 
@@ -1197,6 +1330,12 @@ export default function TransactionFormModal({
                     disabled={submitting}
                     // Izinkan pindah saldo masuk ke alokasi yang terhubung ke Target aktif.
                     allowLockedAllocations
+                    // Jika pindah saldo di kantong yang sama, larang memilih ulang pos alokasi asal.
+                    excludedAllocationIds={
+                      toPocketId === pocketId
+                        ? sourceSplits.map((s) => s.allocationId).filter(Boolean)
+                        : []
+                    }
                   />
                 )}
 

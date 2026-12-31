@@ -267,24 +267,35 @@ export default function TransactionDetailPage() {
             </div>
           )}
 
-          {/* Baris kantong utama (label berubah sesuai jenis transaksi). */}
-          <div className="flex items-center justify-between gap-4 py-3.5 text-sm">
-            {/* Label kantong asal / tujuan / sumber sesuai jenis. */}
-            <span className="text-muted">
-              {isTransfer ? 'Kantong Asal' : tx.type === 'income' ? 'Kantong Tujuan' : 'Kantong Sumber'}
-            </span>
-            {/* Nama kantong terkait atau tanda '-' jika tidak ditemukan. */}
-            <span className="font-semibold text-foreground">{tx.pocket?.name || '-'}</span>
-          </div>
-
-          {/* Baris kantong tujuan tambahan khusus transaksi pindah saldo. */}
-          {isTransfer && (
+          {/* Baris kantong utama (khusus transfer sesama kantong ditampilkan 1 baris ringkas). */}
+          {isTransfer && tx.pocket_id === tx.to_pocket_id ? (
             <div className="flex items-center justify-between gap-4 py-3.5 text-sm">
-              {/* Label kolom kantong tujuan. */}
-              <span className="text-muted">Kantong Tujuan</span>
-              {/* Nama kantong tujuan atau tanda '-' jika kosong. */}
-              <span className="font-semibold text-foreground">{tx.toPocket?.name || '-'}</span>
+              <span className="text-muted">Kantong</span>
+              <span className="font-semibold text-foreground">
+                {tx.pocket?.name || '-'} (Antar Alokasi)
+              </span>
             </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-4 py-3.5 text-sm">
+                {/* Label kantong asal / tujuan / sumber sesuai jenis. */}
+                <span className="text-muted">
+                  {isTransfer ? 'Kantong Asal' : tx.type === 'income' ? 'Kantong Tujuan' : 'Kantong Sumber'}
+                </span>
+                {/* Nama kantong terkait atau tanda '-' jika tidak ditemukan. */}
+                <span className="font-semibold text-foreground">{tx.pocket?.name || '-'}</span>
+              </div>
+
+              {/* Baris kantong tujuan tambahan khusus transaksi pindah saldo antar kantong berbeda. */}
+              {isTransfer && (
+                <div className="flex items-center justify-between gap-4 py-3.5 text-sm">
+                  {/* Label kolom kantong tujuan. */}
+                  <span className="text-muted">Kantong Tujuan</span>
+                  {/* Nama kantong tujuan atau tanda '-' jika kosong. */}
+                  <span className="font-semibold text-foreground">{tx.toPocket?.name || '-'}</span>
+                </div>
+              )}
+            </>
           )}
 
           {/* Rincian pembagian pos alokasi sumber bila transaksi memotong pos alokasi. */}

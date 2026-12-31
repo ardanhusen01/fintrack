@@ -239,10 +239,16 @@ export default function EditTransactionPage() {
     if (!pocketId) nextErrors.pocket = 'Pilih kantong terlebih dahulu.';
     // Selain transfer, kategori wajib dipilih.
     if (type !== 'transfer' && !categoryId) nextErrors.category = 'Pilih kategori transaksi.';
-    // Untuk transfer, kantong tujuan wajib diisi dan tidak boleh sama dengan kantong asal.
-    if (type === 'transfer' && (!toPocketId || toPocketId === pocketId)) {
-      // Catat error pada kolom kantong tujuan.
-      nextErrors.toPocket = 'Pilih kantong tujuan yang berbeda dari kantong asal.';
+    // Penanda pindah saldo antar pos alokasi dalam kantong yang sama.
+    const isSamePocketTransfer = type === 'transfer' && Boolean(toPocketId) && toPocketId === pocketId;
+    // Untuk transfer, kantong tujuan wajib diisi; boleh sama dengan kantong asal bila ber-alokasi.
+    if (type === 'transfer') {
+      if (!toPocketId) {
+        nextErrors.toPocket = 'Pilih kantong tujuan pindah saldo.';
+      } else if (isSamePocketTransfer && !sourcePocket?.has_allocation) {
+        nextErrors.toPocket =
+          'Pindah saldo pada kantong yang sama hanya tersedia untuk kantong ber-alokasi.';
+      }
     }
 
     // Menyiapkan payload pembagian alokasi sumber yang akan dikirim ke database.
@@ -288,6 +294,13 @@ export default function EditTransactionPage() {
         // Simpan array split tujuan.
         rpcDestSplits = resDst.rpcSplits;
       }
+      // Pada transfer sesama kantong, pos alokasi tujuan tidak boleh tumpang tindih dengan pos alokasi asal.
+      if (isSamePocketTransfer && rpcSourceSplits && rpcDestSplits) {
+        const srcIds = new Set(rpcSourceSplits.map((s) => s.allocation_id));
+        if (rpcDestSplits.some((d) => srcIds.has(d.allocation_id))) {
+          nextErrors.destSplits = 'Pilih pos alokasi tujuan yang berbeda dari pos alokasi asal.';
+        }
+      }
     }
 
     // Jika masih ada minimal 1 error validasi, hentikan penyimpanan dan tampilkan tanda merah.
@@ -329,6 +342,14 @@ export default function EditTransactionPage() {
         // Pembagian pos alokasi tujuan (atau null jika tidak beralokasi).
         destinationSplits: rpcDestSplits,
       });
+      const allocMap = new Map((sourcePocket?.allocations || []).map((a) => [a.id, a.name]));
+      const srcAllocLabel = isSamePocketTransfer
+        ? (rpcSourceSplits || []).map((s) => allocMap.get(s.allocation_id) || 'Alokasi').join(', ')
+        : '';
+      const dstAllocLabel = isSamePocketTransfer
+        ? (rpcDestSplits || []).map((d) => allocMap.get(d.allocation_id) || 'Alokasi').join(', ')
+        : '';
+
       // Munculkan toast sukses hanya setelah RPC update_transaction berhasil.
       notifyTransaction({
         // Menandai ini aksi pembaruan transaksi lama.
@@ -339,10 +360,14 @@ export default function EditTransactionPage() {
         amount: numericAmount,
         // Nama transaksi terbaru.
         title: title.trim(),
-        // Nama kantong utama.
-        pocketName: sourcePocket?.name || '',
-        // Nama kantong tujuan jika transfer.
-        toPocketName: destPocket?.name || '',
+        // Nama kantong utama (plus pos alokasi bila transfer sesama kantong).
+        pocketName: isSamePocketTransfer
+          ? `${sourcePocket?.name || ''} (${srcAllocLabel})`
+          : sourcePocket?.name || '',
+        // Nama kantong tujuan jika transfer (plus pos alokasi bila sesama kantong).
+        toPocketName: isSamePocketTransfer
+          ? `${destPocket?.name || ''} (${dstAllocLabel})`
+          : destPocket?.name || '',
       });
       // Setelah berhasil tersimpan, kembali ke halaman rincian transaksi tersebut.
       navigate(`/transactions/${transactionId}`, { replace: true });
@@ -622,16 +647,18 @@ export default function EditTransactionPage() {
                     hasError={Boolean(fieldErrors.toPocket)}
                     disabled={submitting}
                     placeholder="Pilih kantong tujuan..."
-                    // Daftar kantong selain kantong asal.
+                    // Izinkan memilih kantong yang sama bila kantong tersebut memakai fitur alokasi.
                     options={context.pockets
-                      // Saring agar kantong tujuan tidak sama dengan kantong asal.
-                      .filter((p) => p.id !== pocketId)
+                      .filter((p) => p.id !== pocketId || p.has_allocation)
                       // Ubah tiap kantong menjadi objek opsi FinSelect.
                       .map((p) => ({
                         // ID kantong tujuan.
                         value: p.id,
                         // Nama kantong tujuan.
                         label: p.name,
+                        // Penanda antar alokasi bila sama dengan kantong asal.
+                        description:
+                          p.id === pocketId ? 'Antar alokasi (kantong sama)' : undefined,
                         // Warna identitas kantong tujuan.
                         colorDot: p.color || '#142B4A',
                       }))}
@@ -713,6 +740,12 @@ export default function EditTransactionPage() {
                 disabled={submitting}
                 // Izinkan pindah saldo masuk ke alokasi milik Target aktif.
                 allowLockedAllocations
+                // Jika pindah saldo di kantong yang sama, larang memilih ulang pos alokasi asal.
+                excludedAllocationIds={
+                  toPocketId === pocketId
+                    ? sourceSplits.map((s) => s.allocationId).filter(Boolean)
+                    : []
+                }
               />
             )}
 

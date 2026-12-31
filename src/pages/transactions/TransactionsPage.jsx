@@ -676,30 +676,47 @@ export default function TransactionsPage() {
                       </div>
 
                       {/* Metadata tanggal serta nama kategori/kantong. */}
-                      <p className="text-xs text-muted">
-                        {formatDate(tx.transaction_date, dateFormat)} ·{' '}
-                        {isTransfer
-                          // Format khusus pindah saldo menampilkan panah asal → tujuan.
-                          ? `${tx.pocket?.name || '-'} → ${tx.toPocket?.name || '-'}`
-                          // Format pemasukan/pengeluaran menampilkan kategori dan kantong.
-                          : `${tx.category?.name || '-'} · ${tx.pocket?.name || '-'}`}
-                      </p>
+                      {(() => {
+                        const isSamePocketTransfer = isTransfer && tx.pocket_id === tx.to_pocket_id;
+                        const samePocketRoute =
+                          isSamePocketTransfer &&
+                          (tx.sourceSplits.length > 0 || tx.destinationSplits.length > 0)
+                            ? `${tx.pocket?.name || '-'}: ${formatSplitSummary(
+                                tx.sourceSplits
+                              )} → ${formatSplitSummary(tx.destinationSplits)}`
+                            : null;
+                        return (
+                          <>
+                            <p className="text-xs text-muted">
+                              {formatDate(tx.transaction_date, dateFormat)} ·{' '}
+                              {isSamePocketTransfer
+                                ? samePocketRoute || `${tx.pocket?.name || '-'} (Antar Alokasi)`
+                                : isTransfer
+                                  // Format khusus pindah saldo menampilkan panah asal → tujuan.
+                                  ? `${tx.pocket?.name || '-'} → ${tx.toPocket?.name || '-'}`
+                                  // Format pemasukan/pengeluaran menampilkan kategori dan kantong.
+                                  : `${tx.category?.name || '-'} · ${tx.pocket?.name || '-'}`}
+                            </p>
 
-                      {/* Tampilkan ringkasan pembagian pos alokasi jika transaksi memakai split. */}
-                      {(tx.sourceSplits.length > 0 || tx.destinationSplits.length > 0) && (
-                        // Teks ringkasan kecil nama pos alokasi yang terlibat.
-                        <p className="text-[11px] text-muted">
-                          {isTransfer
-                            // Untuk pindah saldo tampilkan alokasi asal → tujuan.
-                            ? `Alokasi: ${formatSplitSummary(tx.sourceSplits)} → ${formatSplitSummary(
-                                tx.destinationSplits
-                              )}`
-                            // Untuk pemasukan pakai alokasi tujuan, untuk pengeluaran pakai sumber.
-                            : `Alokasi: ${formatSplitSummary(
-                                tx.type === 'income' ? tx.destinationSplits : tx.sourceSplits
-                              )}`}
-                        </p>
-                      )}
+                            {/* Tampilkan ringkasan pembagian pos alokasi jika transaksi memakai split (hindari duplikasi untuk transfer sesama kantong). */}
+                            {!samePocketRoute &&
+                              (tx.sourceSplits.length > 0 || tx.destinationSplits.length > 0) && (
+                                // Teks ringkasan kecil nama pos alokasi yang terlibat.
+                                <p className="text-[11px] text-muted">
+                                  {isTransfer
+                                    // Untuk pindah saldo tampilkan alokasi asal → tujuan.
+                                    ? `Alokasi: ${formatSplitSummary(tx.sourceSplits)} → ${formatSplitSummary(
+                                        tx.destinationSplits
+                                      )}`
+                                    // Untuk pemasukan pakai alokasi tujuan, untuk pengeluaran pakai sumber.
+                                    : `Alokasi: ${formatSplitSummary(
+                                        tx.type === 'income' ? tx.destinationSplits : tx.sourceSplits
+                                      )}`}
+                                </p>
+                              )}
+                          </>
+                        );
+                      })()}
                     </div>
                   </div>
 
